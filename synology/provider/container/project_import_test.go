@@ -59,7 +59,13 @@ func TestProjectImportState(t *testing.T) {
 			ID: "3f1c", Name: "vaultwarden", SharePath: "/docker/vaultwarden",
 			Content: vaultwardenCompose, Status: "RUNNING", CreatedAt: created, UpdatedAt: created,
 		},
-		{ID: "9a0b", Name: "stopped", SharePath: "/projects/stopped", Content: "services: {}\n", Status: "STOPPED"},
+		{
+			ID:        "9a0b",
+			Name:      "stopped",
+			SharePath: "/projects/stopped",
+			Content:   "services: {}\n",
+			Status:    "STOPPED",
+		},
 	}
 
 	tests := []struct {
@@ -73,10 +79,26 @@ func TestProjectImportState(t *testing.T) {
 		wantRun   bool
 		wantState string
 	}{
-		{name: "by name, running", importID: "vaultwarden", wantID: "3f1c", wantName: "vaultwarden",
-			wantShare: "/docker/vaultwarden", wantBody: vaultwardenCompose, wantRun: true, wantState: "RUNNING"},
-		{name: "by id, stopped", importID: "9a0b", wantID: "9a0b", wantName: "stopped",
-			wantShare: "/projects/stopped", wantBody: "services: {}\n", wantRun: false, wantState: "STOPPED"},
+		{
+			name:      "by name, running",
+			importID:  "vaultwarden",
+			wantID:    "3f1c",
+			wantName:  "vaultwarden",
+			wantShare: "/docker/vaultwarden",
+			wantBody:  vaultwardenCompose,
+			wantRun:   true,
+			wantState: "RUNNING",
+		},
+		{
+			name:      "by id, stopped",
+			importID:  "9a0b",
+			wantID:    "9a0b",
+			wantName:  "stopped",
+			wantShare: "/projects/stopped",
+			wantBody:  "services: {}\n",
+			wantRun:   false,
+			wantState: "STOPPED",
+		},
 		{name: "absent", importID: "nope", wantErr: true},
 	}
 
@@ -121,7 +143,10 @@ func TestProjectImportState(t *testing.T) {
 				t.Errorf("run: have %v, want %v", have.Run.ValueBool(), tt.wantRun)
 			}
 			if !have.Services.IsNull() {
-				t.Errorf("services: have %v, want null (the compose file is in content)", have.Services)
+				t.Errorf(
+					"services: have %v, want null (the compose file is in content)",
+					have.Services,
+				)
 			}
 		})
 	}
@@ -133,7 +158,10 @@ func TestContentPlanModifierKeepsConfiguredContent(t *testing.T) {
 	(&ProjectResource{}).Schema(ctx, resource.SchemaRequest{}, &sch)
 
 	content := types.StringValue(vaultwardenCompose)
-	plan := tfsdk.Plan{Schema: sch.Schema, Raw: tftypes.NewValue(sch.Schema.Type().TerraformType(ctx), nil)}
+	plan := tfsdk.Plan{
+		Schema: sch.Schema,
+		Raw:    tftypes.NewValue(sch.Schema.Type().TerraformType(ctx), nil),
+	}
 	for name, v := range map[string]attr.Value{"name": types.StringValue("vaultwarden"), "content": content} {
 		if d := plan.SetAttribute(ctx, path.Root(name), v); d.HasError() {
 			t.Fatalf("building plan: %v", d)

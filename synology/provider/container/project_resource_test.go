@@ -127,7 +127,11 @@ resource "synology_container_project" "default" {
 			{
 				Config: projectConfig("hello"),
 				Check: r.ComposeTestCheckFunc(
-					r.TestCheckResourceAttr("synology_container_project.default", "status", "RUNNING"),
+					r.TestCheckResourceAttr(
+						"synology_container_project.default",
+						"status",
+						"RUNNING",
+					),
 					r.TestCheckResourceAttrSet("synology_container_project.default", "share_path"),
 				),
 			},
@@ -148,7 +152,11 @@ resource "synology_container_project" "default" {
 						),
 					},
 				},
-				Check: r.TestCheckResourceAttr("synology_container_project.default", "status", "RUNNING"),
+				Check: r.TestCheckResourceAttr(
+					"synology_container_project.default",
+					"status",
+					"RUNNING",
+				),
 			},
 		},
 	})
