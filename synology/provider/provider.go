@@ -244,9 +244,10 @@ func (p *SynologyProvider) Configure(
 	var ring keyring.Keyring
 	if sessionCache.Mode.ValueString() != "off" {
 		cacheK = cacheKey(host, user, skipCertificateCheck)
-		ring, _, _ = openSessionRing(
+		ring, _ = openSessionRing(
 			sessionCache.Mode.ValueString(),
 			sessionCache.Path.ValueString(),
+			sessionPassphrase(host, user, password),
 		)
 	}
 
