@@ -98,6 +98,19 @@ func (s *Server) SetVersion(api string, version int) {
 	s.versions[api] = version
 }
 
+// Remove makes the server stop listing an API, as a DSM does once the package
+// that provides it is uninstalled.
+func (s *Server) Remove(api string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.versions, api)
+	for k := range s.handlers {
+		if strings.HasPrefix(k, api+" ") {
+			delete(s.handlers, k)
+		}
+	}
+}
+
 // Calls returns the calls received for one API method, oldest first.
 func (s *Server) Calls(api, method string) []Call {
 	s.mu.Lock()

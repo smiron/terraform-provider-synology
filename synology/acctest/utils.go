@@ -29,3 +29,12 @@ func TestAccPreCheck(t *testing.T) {
 		}
 	}
 }
+
+// UnitProviderFactories is ProtoV6ProviderFactories without the check for NAS
+// credentials, for tests whose configuration points the provider at a
+// stand-in DSM (see the webapitest package).
+func UnitProviderFactories() map[string]func() (tfprotov6.ProviderServer, error) {
+	return map[string]func() (tfprotov6.ProviderServer, error){
+		"synology": providerserver.NewProtocol6WithError(provider.New()()),
+	}
+}
