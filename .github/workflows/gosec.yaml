@@ -18,7 +18,13 @@
 
     schedule:
       - cron: '0 0 * * 0'
-  
+
+  # upload-sarif needs to write code scanning results; repositories whose
+  # default token is read-only (such as forks) refuse it otherwise.
+  permissions:
+    contents: read
+    security-events: write
+
   jobs:
     gosec:
        name: gosec
