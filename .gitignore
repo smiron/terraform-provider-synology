@@ -3,3 +3,4 @@ terraform-provider-synology
 .env
 tmp
 .test
+dist/
