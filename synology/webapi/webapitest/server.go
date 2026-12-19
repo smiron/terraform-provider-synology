@@ -1,0 +1,290 @@
+// Package webapitest is a stand-in DSM for tests: an HTTPS server that speaks
+// enough of DSM's Web API for the provider to sign in and make calls, and that
+// records every call it receives.
+package webapitest
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// Call is one request the server received.
+type Call struct {
+	API     string
+	Method  string
+	Version int
+	// Params are the call's parameters, each decoded from JSON where it
+	// parses as JSON and kept as the raw string otherwise. Numbers are
+	// json.Number.
+	Params map[string]any
+	// Raw are the parameters exactly as sent.
+	Raw map[string]string
+}
+
+// Handler answers one API method: the "data" of the answer, or a non-zero DSM
+// error code.
+type Handler func(c Call) (data any, code int)
+
+// Server is a stand-in DSM.
+type Server struct {
+	*httptest.Server
+
+	mu       sync.Mutex
+	handlers map[string]Handler
+	versions map[string]int
+	calls    []Call
+}
+
+// New starts a server that is closed when the test ends. It also clears the
+// environment variables the provider would otherwise read, so that a
+// developer's own SYNOLOGY_* settings can neither slow a test down (a TOTP
+// secret makes sign-in wait for the next 30-second window) nor point it at a
+// real NAS.
+func New(t testing.TB) *Server {
+	t.Helper()
+	for _, name := range []string{
+		"SYNOLOGY_HOST", "SYNOLOGY_USER", "SYNOLOGY_PASSWORD", "SYNOLOGY_OTP_SECRET",
+		"SYNOLOGY_SKIP_CERT_CHECK", "SYNOLOGY_SESSION_CACHE", "SYNOLOGY_SESSION_CACHE_PATH",
+	} {
+		t.Setenv(name, "")
+	}
+
+	s := &Server{
+		handlers: map[string]Handler{},
+		versions: map[string]int{},
+	}
+	s.Server = httptest.NewTLSServer(http.HandlerFunc(s.serve))
+	t.Cleanup(s.Close)
+	return s
+}
+
+// ProviderConfig is a provider block that points the provider at the server.
+func (s *Server) ProviderConfig() string {
+	return fmt.Sprintf(`
+provider "synology" {
+  host            = %q
+  user            = "terraform"
+  password        = "not-a-real-password"
+  skip_cert_check = true
+}
+`, s.URL)
+}
+
+func key(api, method string) string { return api + " " + method }
+
+// Handle registers the answer to one API method. The API is listed at
+// version 1 unless SetVersion says otherwise.
+func (s *Server) Handle(api, method string, h Handler) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.handlers[key(api, method)] = h
+	if _, ok := s.versions[api]; !ok {
+		s.versions[api] = 1
+	}
+}
+
+// SetVersion sets the newest version the server lists for an API.
+func (s *Server) SetVersion(api string, version int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.versions[api] = version
+}
+
+// Calls returns the calls received for one API method, oldest first.
+func (s *Server) Calls(api, method string) []Call {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []Call
+	for _, c := range s.calls {
+		if c.API == api && c.Method == method {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// Reset forgets the calls received so far.
+func (s *Server) Reset() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calls = nil
+}
+
+// Store is the state behind a settings API: its read method answers with it,
+// its write method merges the call's parameters into it.
+type Store struct {
+	mu       sync.Mutex
+	values   map[string]any
+	readOnly map[string]bool
+}
+
+// Get returns a copy of the stored values.
+func (st *Store) Get() map[string]any {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return maps.Clone(st.values)
+}
+
+// Set changes one stored value, as someone changing it in DSM would.
+func (st *Store) Set(name string, value any) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.values[name] = Normalize(value)
+}
+
+// ReadOnly makes the write method ignore the named keys, as DSM does for the
+// status values it returns next to the settings.
+func (st *Store) ReadOnly(names ...string) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	for _, name := range names {
+		st.readOnly[name] = true
+	}
+}
+
+// Settings registers a settings API with the given read and write methods
+// ("get" and "set" for most of DSM) holding the given values.
+func (s *Server) Settings(api, readMethod, writeMethod string, values map[string]any) *Store {
+	st := &Store{values: map[string]any{}, readOnly: map[string]bool{}}
+	for name, value := range values {
+		st.values[name] = Normalize(value)
+	}
+	s.Handle(api, readMethod, func(Call) (any, int) {
+		return st.Get(), 0
+	})
+	s.Handle(api, writeMethod, func(c Call) (any, int) {
+		st.mu.Lock()
+		defer st.mu.Unlock()
+		for name, value := range c.Params {
+			if !st.readOnly[name] {
+				st.values[name] = value
+			}
+		}
+		return nil, 0
+	})
+	return st
+}
+
+// Normalize round-trips a value through JSON, so that it compares equal to
+// the same value decoded from a call's parameters: numbers become
+// json.Number, typed slices and maps become []any and map[string]any.
+func Normalize(value any) any {
+	b, err := json.Marshal(value)
+	if err != nil {
+		panic(fmt.Sprintf("webapitest: value is not JSON: %v", err))
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	var out any
+	if err := dec.Decode(&out); err != nil {
+		panic(fmt.Sprintf("webapitest: %v", err))
+	}
+	return out
+}
+
+func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
+	if !strings.HasSuffix(r.URL.Path, "/webapi/entry.cgi") {
+		http.NotFound(w, r)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		writeError(w, 101)
+		return
+	}
+
+	c := Call{
+		API:    r.Form.Get("api"),
+		Method: r.Form.Get("method"),
+		Params: map[string]any{},
+		Raw:    map[string]string{},
+	}
+	c.Version, _ = strconv.Atoi(r.Form.Get("version"))
+	for name, values := range r.Form {
+		switch name {
+		case "api", "method", "version", "_sid", "SynoToken":
+			continue
+		}
+		raw := values[len(values)-1]
+		c.Raw[name] = raw
+		dec := json.NewDecoder(strings.NewReader(raw))
+		dec.UseNumber()
+		var v any
+		if err := dec.Decode(&v); err == nil && !dec.More() {
+			c.Params[name] = v
+		} else {
+			c.Params[name] = raw
+		}
+	}
+
+	switch key(c.API, c.Method) {
+	case "SYNO.API.Auth login":
+		writeData(w, map[string]any{
+			"sid": "test-sid", "synotoken": "test-token", "did": "test-did",
+		})
+		return
+	case "SYNO.API.Info query":
+		writeData(w, s.apiList())
+		return
+	}
+
+	s.mu.Lock()
+	s.calls = append(s.calls, c)
+	h, found := s.handlers[key(c.API, c.Method)]
+	_, apiKnown := s.versions[c.API]
+	s.mu.Unlock()
+
+	if !found {
+		if apiKnown {
+			writeError(w, 103)
+		} else {
+			writeError(w, 102)
+		}
+		return
+	}
+	data, code := h(c)
+	if code != 0 {
+		writeError(w, code)
+		return
+	}
+	writeData(w, data)
+}
+
+func (s *Server) apiList() map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string]any{}
+	for name, version := range s.versions {
+		out[name] = map[string]any{
+			"path":          "entry.cgi",
+			"minVersion":    1,
+			"maxVersion":    version,
+			"requestFormat": "JSON",
+		}
+	}
+	return out
+}
+
+func writeData(w http.ResponseWriter, data any) {
+	w.Header().Set("Content-Type", "application/json")
+	body := map[string]any{"success": true}
+	if data != nil {
+		body["data"] = data
+	}
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+func writeError(w http.ResponseWriter, code int) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"success": false,
+		"error":   map[string]any{"code": code},
+	})
+}
