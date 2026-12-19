@@ -388,6 +388,7 @@ func (p *SynologyProvider) Resources(ctx context.Context) []func() resource.Reso
 func (p *SynologyProvider) DataSources(ctx context.Context) []func() datasource.DataSource {
 	var resp []func() datasource.DataSource
 
+	resp = append(resp, NewApiDataSource)
 	resp = append(resp, core.DataSources()...)
 	resp = append(resp, filestation.DataSources()...)
 	resp = append(resp, virtualization.DataSources()...)
