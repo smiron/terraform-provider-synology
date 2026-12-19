@@ -62,7 +62,11 @@ func runAcceptanceTests(m *testing.M) int {
 
 	dc, err := testcompose.NewDockerCompose("../../docker-compose.yaml")
 	if err != nil {
-		panic(err)
+		// No reachable Docker daemon, e.g. a laptop where Docker is not
+		// running: there is no virtual DSM to aim at, as when compose up
+		// fails below.
+		fmt.Fprintf(os.Stderr, "virtual DSM compose setup failed: %v; running without it\n", err)
+		return runWithoutVirtualDSM(m)
 	}
 
 	// Don't wait for health check in compose.Up - we'll do our own waiting with waitForDSMAPI
@@ -82,10 +86,7 @@ func runAcceptanceTests(m *testing.M) int {
 		); downErr != nil {
 			fmt.Fprintf(os.Stderr, "virtual DSM compose down failed: %v\n", downErr)
 		}
-		for _, k := range []string{"SYNOLOGY_HOST", "SYNOLOGY_USER", "SYNOLOGY_PASSWORD"} {
-			_ = os.Unsetenv(k)
-		}
-		return m.Run()
+		return runWithoutVirtualDSM(m)
 	}
 
 	defer func() {
@@ -174,6 +175,16 @@ func runAcceptanceTests(m *testing.M) int {
 		panic(err)
 	}
 
+	return m.Run()
+}
+
+// runWithoutVirtualDSM runs the tests with SYNOLOGY_* dropped, so
+// TestAccPreCheck skips the acceptance tests instead of aiming them at
+// whatever NAS the environment names.
+func runWithoutVirtualDSM(m *testing.M) int {
+	for _, k := range []string{"SYNOLOGY_HOST", "SYNOLOGY_USER", "SYNOLOGY_PASSWORD"} {
+		_ = os.Unsetenv(k)
+	}
 	return m.Run()
 }
 

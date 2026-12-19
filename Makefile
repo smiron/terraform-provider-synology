@@ -1,4 +1,4 @@
-include .env
+-include .env
 
 build:
 	go install
@@ -12,17 +12,8 @@ test:
 testacc:
 	SYNOLOGY_HOST=$(SYNOLOGY_HOST) SYNOLOGY_USER=$(SYNOLOGY_USER) SYNOLOGY_PASSWORD=$(SYNOLOGY_PASSWORD) TF_ACC=1 go test -v -cover -timeout 120m ./...
 
-test: test testacc
+lint:
+	go vet ./...
+	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest run ./...
 
-lint-client:
-	go vet ./synology/client/...
-
-lint-provider:
-	go vet ./synology/provider/...
-
-lint: lint-client lint-provider
-
-run-cmd-run:
-	SYNOLOGY_HOST=$(SYNOLOGY_HOST) SYNOLOGY_USER=$(SYNOLOGY_USER) SYNOLOGY_PASSWORD=$(SYNOLOGY_PASSWORD) go run ./cmd/run
-
-.PHONY: build generate test testacc lint-client lint-provider lint
+.PHONY: build generate test testacc lint
