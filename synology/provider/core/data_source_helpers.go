@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
 	"strconv"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/synology-community/go-synology"
+	"github.com/synology-community/terraform-provider-synology/synology/webapi"
 )
 
 // dataSourceClient gives a data source the provider's client. Data sources
@@ -166,6 +168,48 @@ func stringValues(values []string) []types.String {
 	out := make([]types.String, 0, len(values))
 	for _, v := range values {
 		out = append(out, types.StringValue(v))
+	}
+	return out
+}
+
+// listCall calls a read method whose answer holds a list of objects under
+// key, and returns that list. The key must be there: an answer without it
+// is not an empty list, and is an error. An empty list, as a Virtual DSM
+// gives for its disks, is not.
+func listCall(
+	ctx context.Context,
+	client synology.Api,
+	api, method string,
+	version int,
+	params webapi.Params,
+	key string,
+) ([]dsmObject, error) {
+	var answer dsmObject
+	if err := webapi.CallInto(ctx, client, api, method, version, params, &answer); err != nil {
+		return nil, err
+	}
+	raw, ok := answer[key]
+	var out []dsmObject
+	if !ok || isJSONNull(raw) || json.Unmarshal(raw, &out) != nil {
+		return nil, fmt.Errorf("%s %s: unexpected answer from DSM: no list of %s", api, method, key)
+	}
+	if out == nil {
+		out = []dsmObject{}
+	}
+	return out, nil
+}
+
+// strings reads a list of strings, leaving out empty ones. A missing key, or
+// one that is not a list of strings, reads as an empty list.
+func (o dsmObject) strings(key string) []types.String {
+	out := []types.String{}
+	var list []string
+	if raw, ok := o[key]; ok && json.Unmarshal(raw, &list) == nil {
+		for _, s := range list {
+			if s != "" {
+				out = append(out, types.StringValue(s))
+			}
+		}
 	}
 	return out
 }
