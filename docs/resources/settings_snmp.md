@@ -2,14 +2,14 @@
 page_title: "Settings: synology_settings_snmp"
 subcategory: "Settings"
 description: |-
-  The settings of Control Panel > Terminal & SNMP > SNMP. The community and the SNMPv3 user are not managed: they hold credentials.
+  The settings of Control Panel > Terminal & SNMP > SNMP. The community and the SNMPv3 passwords are not managed: they are credentials.
   Only what you set is managed. An argument left out keeps the value DSM has; it is read into state, and a change made to it in DSM is not reverted.Nothing is written when DSM already matches, so bringing settings under Terraform changes nothing.Destroying the resource leaves the settings as they are: settings cannot be deleted.A write sends the arguments you set, and after it the page is read back: a value DSM did not keep is reported as a warning, and shows in the next plan.
   DSM API: SYNO.Core.SNMP, version 1, methods get and set. For a setting this resource does not have, use synology_api_settings with that API.
 ---
 
 # Settings: Snmp (Resource)
 
-The settings of Control Panel > Terminal & SNMP > SNMP. The community and the SNMPv3 user are not managed: they hold credentials.
+The settings of Control Panel > Terminal & SNMP > SNMP. The community and the SNMPv3 passwords are not managed: they are credentials.
 
 - **Only what you set is managed.** An argument left out keeps the value DSM has; it is read into state, and a change made to it in DSM is not reverted.
 - **Nothing is written when DSM already matches,** so bringing settings under Terraform changes nothing.
@@ -31,6 +31,10 @@ DSM API: `SYNO.Core.SNMP`, version 1, methods `get` and `set`. For a setting thi
 - `location` (String) Device location. (DSM: `location`)
 - `v1_v2c` (Boolean) SNMPv1, SNMPv2c service. (DSM: `enable_snmp_v1v2`)
 - `v3` (Boolean) SNMPv3 service. (DSM: `enable_snmp_v3`)
+- `v3_auth_protocol` (String) The SNMPv3 authentication protocol: `MD5` or `SHA`. One of `MD5`, `SHA`. (DSM: `auth_type`)
+- `v3_privacy_enabled` (Boolean) Encrypt SNMPv3 traffic. (DSM: `enable_privacy`)
+- `v3_privacy_protocol` (String) The SNMPv3 privacy protocol: `DES` or `AES`. One of `DES`, `AES`. (DSM: `privacy_type`)
+- `v3_username` (String) The SNMPv3 user's name. (DSM: `rouser`)
 
 ### Read-Only
 

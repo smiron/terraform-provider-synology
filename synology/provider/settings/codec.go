@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -264,7 +265,13 @@ func (c intCodec) sample(dsm map[string]any) {
 
 // --- string -----------------------------------------------------------------
 
-type stringCodec struct{ at keyPath }
+type stringCodec struct {
+	at keyPath
+	// pattern, if set, is what a value written must match, and example a
+	// value that matches it.
+	pattern *regexp.Regexp
+	example string
+}
 
 func (c stringCodec) kind() kind              { return kindString }
 func (c stringCodec) keys() []string          { return []string{c.at.String()} }
@@ -290,11 +297,20 @@ func (c stringCodec) encode(v attr.Value, params, current map[string]any) error 
 	if !ok {
 		return fmt.Errorf("%s: %T is not text", c.at, v)
 	}
+	if c.pattern != nil && !c.pattern.MatchString(s.ValueString()) {
+		return fmt.Errorf("%s: %q is not in the form %s", c.at, s.ValueString(), c.example)
+	}
 	c.at.set(params, current, s.ValueString())
 	return nil
 }
 
-func (c stringCodec) sample(dsm map[string]any) { c.at.sample(dsm, "sample") }
+func (c stringCodec) sample(dsm map[string]any) {
+	if c.example != "" {
+		c.at.sample(dsm, c.example)
+		return
+	}
+	c.at.sample(dsm, "sample")
+}
 
 // --- enum -------------------------------------------------------------------
 

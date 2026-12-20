@@ -26,6 +26,8 @@ DSM API: `SYNO.Core.SecurityScan.Conf`, version 1, methods `get` and `set`. For 
 ### Optional
 
 - `checklist` (String) The checklist the scan uses, by DSM's name for it, such as `home`. (DSM: `defaultGroup`)
+- `hour` (Number) The hour the scan runs, 0 to 23. (DSM: `hour`)
+- `minute` (Number) The minute the scan runs, 0 to 59. (DSM: `minute`)
 - `scheduled` (Boolean) Run the scan on a schedule. (DSM: `enableSchedule`)
 - `week_days` (String) Days of the week the scan runs, as DSM writes them: digits from 0 (Sunday) to 6, comma-separated. (DSM: `weekday`)
 

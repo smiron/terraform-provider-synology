@@ -50,6 +50,12 @@ type page struct {
 	// when configuration does not set them: DSM refuses a write of some
 	// pages without them.
 	carry []string
+	// prepare, if set, completes a write's parameters from DSM's answer,
+	// for keys DSM needs that are worked out rather than carried.
+	prepare func(params, current map[string]any)
+	// wrap, if set, is the name of the object a write's parameters go in:
+	// some APIs read their keys flat but take them inside one parameter.
+	wrap string
 }
 
 // field is one attribute of a page.
@@ -355,9 +361,15 @@ func (r *pageResource) apply(ctx context.Context, plan, config values) (values, 
 				}
 			}
 		}
+		if r.page.prepare != nil {
+			r.page.prepare(params, current)
+		}
 		if err := lockout.Settings(r.options, r.page.api, current, params); err != nil {
 			diags.AddError("Refused: the change would lock the provider out", err.Error())
 			return nil, diags
+		}
+		if r.page.wrap != "" {
+			params = map[string]any{r.page.wrap: params}
 		}
 		version, err := r.version(ctx)
 		if err == nil {

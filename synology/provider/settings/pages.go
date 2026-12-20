@@ -1,6 +1,10 @@
 package settings
 
-import "github.com/hashicorp/terraform-plugin-framework/resource"
+import (
+	"regexp"
+
+	"github.com/hashicorp/terraform-plugin-framework/resource"
+)
 
 // The pages, grouped by where they are in DSM. Each attribute's text is
 // DSM's own label for the setting where it has one; the DSM key or keys and
@@ -171,6 +175,8 @@ var pages = []page{
 		name:  "nfs",
 		where: "Control Panel > File Services > NFS",
 		api:   "SYNO.Core.FileServ.NFS", version: 3,
+		// DSM refuses a write without it (error 2301).
+		carry: []string{"enable_nfs"},
 		fields: []field{
 			{"enabled", "Enable NFS service.", flagOf("enable_nfs")},
 			{"max_protocol", "Maximum NFS protocol.", nfsMaxProtocol},
@@ -181,14 +187,28 @@ var pages = []page{
 		name:  "afp",
 		where: "Control Panel > File Services > AFP",
 		api:   "SYNO.Core.FileServ.AFP", version: 2,
+		// DSM refuses a write without it (error 2101).
+		carry: []string{"enable_afp"},
 		fields: []field{
 			{"enabled", "Enable AFP service.", flagOf("enable_afp")},
+			{
+				"quick_disconnect",
+				"Close a connection at once when its client goes away.",
+				flagOf("enable_disconnect_quick"),
+			},
+			{
+				"apply_default_umask",
+				"Apply the default UNIX permission mask to new files.",
+				flagOf("enable_umask"),
+			},
 		},
 	},
 	{
 		name:  "ftp",
 		where: "Control Panel > File Services > FTP",
 		api:   "SYNO.Core.FileServ.FTP", version: 3,
+		// DSM refuses a write without them (error 1901).
+		carry: []string{"enable_ftp", "enable_ftps"},
 		fields: []field{
 			{"enabled", "Enable FTP service (no encryption).", flagOf("enable_ftp")},
 			{
@@ -197,12 +217,78 @@ var pages = []page{
 				flagOf("enable_ftps"),
 			},
 			{"port", "Port number of the FTP service.", portCodec("portnum")},
+			{
+				"idle_timeout",
+				"Seconds a connection may stay idle, 1 to 7200.",
+				intCodec{at: at("timeout"), lo: ptr(1), hi: ptr(7200)},
+			},
+			{
+				"passive_ports_custom",
+				"Use passive_port_range for passive connections.",
+				flagOf("custom_port_range"),
+			},
+			{
+				"passive_port_range",
+				"The ports for passive connections, as `low:high`, such as `55536:55899`. DSM keeps it while " +
+					"passive_ports_custom is false.",
+				stringCodec{
+					at:      at("custom_port"),
+					pattern: portRangePattern,
+					example: "55536:55899",
+				},
+			},
+			{
+				"external_ip_enabled",
+				"Report external_ip to clients in passive mode.",
+				flagOf("use_ext_ip"),
+			},
+			{
+				"external_ip",
+				"The address reported in passive mode: an IPv4 address, or `default` for the WAN address DSM " +
+					"detects. DSM refuses an empty one.",
+				textOf("ext_ip"),
+			},
+			{"fxp", "Allow FXP (server-to-server transfers).", flagOf("enable_fxp")},
+			{"ascii_mode", "Allow ASCII transfer mode.", flagOf("enable_ascii")},
+			{
+				"utf8_mode",
+				"UTF-8 encoding of file names: `disabled`, `auto` or `forced`.",
+				enumCodec{at("utf8_mode"), []choice{{"disabled", 0}, {"auto", 1}, {"forced", 2}}},
+			},
+			{
+				"modify_time_standard",
+				"The time zone of file times clients are told: `utc` or `local`.",
+				enumCodec{at("modify_time_std"), []choice{{"utc", "utc"}, {"local", "local"}}},
+			},
+			{
+				"max_connections_per_ip",
+				"Connections allowed from one address: 0 for no limit, or 2 to 10.",
+				intCodec{at: at("max_conn_per_ip"), lo: ptr(0), hi: ptr(10)},
+			},
+			{
+				"bandwidth_limit_enabled",
+				"Limit upload and download rates.",
+				flagOf("enable_flow_ctrl"),
+			},
+			{
+				"max_upload_rate",
+				"Maximum upload rate in KB/s; 0 for none.",
+				intCodec{at: at("maxuploadrate"), lo: ptr(0), hi: ptr(2147483647)},
+			},
+			{
+				"max_download_rate",
+				"Maximum download rate in KB/s; 0 for none.",
+				intCodec{at: at("maxdownloadrate"), lo: ptr(0), hi: ptr(2147483647)},
+			},
 		},
 	},
 	{
 		name:  "sftp",
 		where: "Control Panel > File Services > FTP > SFTP",
 		api:   "SYNO.Core.FileServ.FTP.SFTP", version: 1,
+		// DSM refuses a write without them (error 1901), as its own page
+		// always sends both.
+		carry: []string{"enable", "portnum"},
 		fields: []field{
 			{"enabled", "Enable SFTP service.", flagOf("enable")},
 			{"port", "Port number of the SFTP service.", portCodec("portnum")},
@@ -224,6 +310,11 @@ var pages = []page{
 				"Enable Bonjour Time Machine broadcast via AFP.",
 				flagOf("enable_afp_time_machine"),
 			},
+			{
+				"shares",
+				"The shared folders Macs may back up to with Time Machine. Every one must exist.",
+				stringListCodec{at("time_machine_shares")},
+			},
 		},
 	},
 	{
@@ -241,6 +332,8 @@ var pages = []page{
 		name:  "password_policy",
 		where: "Control Panel > User & Group > Advanced > Password Settings",
 		api:   "SYNO.Core.User.PasswordPolicy", version: 1,
+		// DSM takes the strength rules whole or not at all (error 4203).
+		prepare: completePasswordRules,
 		fields: []field{
 			{
 				"reset_by_email",
@@ -280,12 +373,17 @@ var pages = []page{
 			{
 				"min_length",
 				"The minimum length.",
-				intCodec{at: at("strong_password", "min_length"), lo: ptr(1)},
+				intCodec{at: at("strong_password", "min_length"), lo: ptr(8), hi: ptr(127)},
 			},
 			{
 				"history",
 				"How many previous passwords a new one must differ from; 0 for none.",
 				intCodec{at: at("strong_password", "history_num"), lo: ptr(0)},
+			},
+			{
+				"exclude_common_passwords",
+				"A password must not be a commonly used one.",
+				boolCodec{at: at("strong_password", "exclude_common_password")},
 			},
 		},
 	},
@@ -473,14 +571,30 @@ var pages = []page{
 		where: "Control Panel > Security > Protection > Auto Block",
 		about: "Its allow and block lists are not managed here.",
 		api:   "SYNO.Core.Security.AutoBlock", version: 1,
+		// DSM refuses a write without them (error 5100), and enable_expire
+		// says whether unblock_after_days applies.
+		carry:   []string{"enable", "attempts", "within_mins"},
+		prepare: autoBlockExpiry,
 		fields: []field{
-			{"enabled", "Enable auto block.", flagOf("enable")},
-			{"attempts", "Login attempts before an address is blocked.", atLeast("attempts", 1)},
-			{"within_minutes", "Within (minutes).", atLeast("within_mins", 1)},
+			{
+				"enabled",
+				"Enable auto block. While it is off, DSM keeps no other setting.",
+				flagOf("enable"),
+			},
+			{
+				"attempts",
+				"Login attempts before an address is blocked, 1 to 99999.",
+				intCodec{at: at("attempts"), lo: ptr(1), hi: ptr(99999)},
+			},
+			{
+				"within_minutes",
+				"Within (minutes), 1 to 99999.",
+				intCodec{at: at("within_mins"), lo: ptr(1), hi: ptr(99999)},
+			},
 			{
 				"unblock_after_days",
-				"Unblock after (days); 0 keeps blocks for ever.",
-				atLeast("expire_day", 0),
+				"Unblock after (days), up to 999; 0 keeps blocks for ever.",
+				intCodec{at: at("expire_day"), lo: ptr(0), hi: ptr(999)},
 			},
 		},
 	},
@@ -602,8 +716,10 @@ var pages = []page{
 	{
 		name:  "snmp",
 		where: "Control Panel > Terminal & SNMP > SNMP",
-		about: "The community and the SNMPv3 user are not managed: they hold credentials.",
+		about: "The community and the SNMPv3 passwords are not managed: they are credentials.",
 		api:   "SYNO.Core.SNMP", version: 1,
+		// DSM checks the switches together (error 2202).
+		carry: []string{"enable_snmp", "enable_snmp_v1v2", "enable_snmp_v3"},
 		fields: []field{
 			{"enabled", "Enable SNMP service.", flagOf("enable_snmp")},
 			{"v1_v2c", "SNMPv1, SNMPv2c service.", flagOf("enable_snmp_v1v2")},
@@ -611,6 +727,18 @@ var pages = []page{
 			{"device_name", "Device name.", textOf("name")},
 			{"location", "Device location.", textOf("location")},
 			{"contact", "Contact.", textOf("contact")},
+			{"v3_username", "The SNMPv3 user's name.", textOf("rouser")},
+			{
+				"v3_auth_protocol",
+				"The SNMPv3 authentication protocol: `MD5` or `SHA`.",
+				enumCodec{at("auth_type"), []choice{{"MD5", "MD5"}, {"SHA", "SHA"}}},
+			},
+			{"v3_privacy_enabled", "Encrypt SNMPv3 traffic.", flagOf("enable_privacy")},
+			{
+				"v3_privacy_protocol",
+				"The SNMPv3 privacy protocol: `DES` or `AES`.",
+				enumCodec{at("privacy_type"), []choice{{"DES", "DES"}, {"AES", "AES"}}},
+			},
 		},
 	},
 
@@ -619,6 +747,8 @@ var pages = []page{
 		name:  "time",
 		where: "Control Panel > Regional Options > Time",
 		api:   "SYNO.Core.Region.NTP", version: 3,
+		// DSM refuses a write without them (error 5701).
+		carry: []string{"enable_ntp", "server", "timezone", "date_format", "time_format"},
 		fields: []field{
 			{
 				"source",
@@ -645,6 +775,8 @@ var pages = []page{
 		name:  "language",
 		where: "Control Panel > Regional Options > Language",
 		api:   "SYNO.Core.Region.Language", version: 1,
+		// DSM's own page sends the three together.
+		carry: []string{"language", "maillang", "codepage"},
 		fields: []field{
 			{
 				"display_language",
@@ -655,6 +787,11 @@ var pages = []page{
 				"codepage",
 				"Code page for file names from older clients, by DSM's code such as `enu`.",
 				textOf("codepage"),
+			},
+			{
+				"notification_language",
+				"The language of DSM's notifications, by DSM's code such as `enu`.",
+				textOf("maillang"),
 			},
 		},
 	},
@@ -826,7 +963,7 @@ var pages = []page{
 			{
 				"schedule_week_days",
 				"Days of the week updates are installed, as DSM writes them: digits from 0 (Sunday) to 6, comma-separated.",
-				stringCodec{at("schedule", "week_day")},
+				stringCodec{at: at("schedule", "week_day")},
 			},
 			{
 				"schedule_hour",
@@ -861,8 +998,22 @@ var pages = []page{
 		where: "Security Advisor > Advanced",
 		about: "The schedule of the security scan.",
 		api:   "SYNO.Core.SecurityScan.Conf", version: 1,
+		// A write takes its keys in one Input object, and the schedule's
+		// keys, with the Task Scheduler task DSM keeps for it, together.
+		wrap:  "Input",
+		carry: []string{"enableSchedule", "weekday", "hour", "minute", "scheduleTaskId"},
 		fields: []field{
 			{"scheduled", "Run the scan on a schedule.", flagOf("enableSchedule")},
+			{
+				"hour",
+				"The hour the scan runs, 0 to 23.",
+				intCodec{at: at("hour"), lo: ptr(0), hi: ptr(23)},
+			},
+			{
+				"minute",
+				"The minute the scan runs, 0 to 59.",
+				intCodec{at: at("minute"), lo: ptr(0), hi: ptr(59)},
+			},
 			{
 				"week_days",
 				"Days of the week the scan runs, as DSM writes them: digits from 0 (Sunday) to 6, comma-separated.",
@@ -1009,4 +1160,55 @@ func Resources() []func() resource.Resource {
 		out[i] = newResource(p)
 	}
 	return out
+}
+
+// portRangePattern matches a range of ports as DSM writes it, low:high.
+var portRangePattern = regexp.MustCompile(`^[0-9]{1,5}:[0-9]{1,5}$`)
+
+// passwordRuleKeys are the keys of DSM's password strength rules, with the
+// value each takes when DSM has none: DSM takes the rules whole, or as {}
+// for none.
+var passwordRuleKeys = map[string]any{
+	"exclude_username":        false,
+	"mixed_case":              false,
+	"included_numeric_char":   false,
+	"included_special_char":   false,
+	"min_length_enable":       false,
+	"min_length":              8,
+	"history_num":             0,
+	"exclude_common_password": false,
+	"exclude_history":         false,
+}
+
+// completePasswordRules sends every strength rule when a write sends any.
+func completePasswordRules(params, current map[string]any) {
+	rules, ok := params["strong_password"].(map[string]any)
+	if !ok {
+		return
+	}
+	have, _ := current["strong_password"].(map[string]any)
+	for k, def := range passwordRuleKeys {
+		if _, set := rules[k]; set {
+			continue
+		}
+		if v, ok := have[k]; ok {
+			rules[k] = v
+		} else {
+			rules[k] = def
+		}
+	}
+}
+
+// autoBlockExpiry sends enable_expire, which DSM does not report: whether
+// blocks expire, which is whether unblock_after_days is above 0.
+func autoBlockExpiry(params, current map[string]any) {
+	days, ok := params["expire_day"]
+	if !ok {
+		days = current["expire_day"]
+	}
+	n, _ := asInt(days)
+	params["enable_expire"] = n > 0
+	if n > 0 {
+		params["expire_day"] = n
+	}
 }

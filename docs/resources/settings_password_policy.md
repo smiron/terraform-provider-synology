@@ -26,6 +26,7 @@ DSM API: `SYNO.Core.User.PasswordPolicy`, version 1, methods `get` and `set`. Fo
 ### Optional
 
 - `change_at_first_login` (Boolean) Require new users to change their password at first login. (DSM: `password_must_change`)
+- `exclude_common_passwords` (Boolean) A password must not be a commonly used one. (DSM: `strong_password.exclude_common_password`)
 - `exclude_username` (Boolean) A password must not contain the user name. (DSM: `strong_password.exclude_username`)
 - `history` (Number) How many previous passwords a new one must differ from; 0 for none. (DSM: `strong_password.history_num`)
 - `min_length` (Number) The minimum length. (DSM: `strong_password.min_length`)
