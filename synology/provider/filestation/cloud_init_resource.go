@@ -453,6 +453,9 @@ func (f *CloudInitResource) ImportState(
 
 // ImportID implements resourcewrap.ImportIDer: the resource is imported by
 // its path.
-func (*CloudInitResource) ImportID(ctx context.Context, state tfsdk.State) (string, diag.Diagnostics) {
+func (*CloudInitResource) ImportID(
+	ctx context.Context,
+	state tfsdk.State,
+) (string, diag.Diagnostics) {
 	return util.ImportIDFrom(ctx, state, "path")
 }

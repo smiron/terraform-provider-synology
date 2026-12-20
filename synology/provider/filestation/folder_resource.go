@@ -162,7 +162,8 @@ func (f *FolderResource) Delete(
 				fmt.Sprintf(
 					"%q holds %d files or folders, and destroying it would delete them. Empty it first, or set "+
 						"force_destroy = true and apply before destroying.",
-					path, n,
+					path,
+					n,
 				),
 			)
 			return

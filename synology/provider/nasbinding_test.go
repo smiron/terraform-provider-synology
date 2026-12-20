@@ -37,7 +37,12 @@ func TestNASBinding_RefusesAnotherNAS(t *testing.T) {
 				// off: the provider must not turn it on there.
 				PreConfig: func() {
 					s.SetIdentity("DS-OTHER", "OTHER000001")
-					s.Settings(terminalAPI, "get", "set", map[string]any{"enable_ssh": false, "ssh_port": 22})
+					s.Settings(
+						terminalAPI,
+						"get",
+						"set",
+						map[string]any{"enable_ssh": false, "ssh_port": 22},
+					)
 					s.Reset()
 				},
 				Config:      s.ProviderConfig() + sshOn,
@@ -52,7 +57,9 @@ func TestNASBinding_RefusesAnotherNAS(t *testing.T) {
 			{
 				// Rebinding is an explicit choice, for one refresh. Its
 				// apply then turns SSH on, on the NAS now reached.
-				Config: s.ProviderBlock("skip_cert_check = true\n  allow_nas_rebind = true") + sshOn,
+				Config: s.ProviderBlock(
+					"skip_cert_check = true\n  allow_nas_rebind = true",
+				) + sshOn,
 			},
 			{
 				// Bound to the new NAS: no rebind needed any more.
@@ -99,10 +106,14 @@ func TestNASBinding_ANASWithoutASerialNumberCannotBeManaged(t *testing.T) {
 	s.SetIdentity("DS-TEST", "")
 	r.UnitTest(t, r.TestCase{
 		ProtoV6ProviderFactories: acctest.UnitProviderFactories(),
-		Steps: []r.TestStep{{
-			Config:      s.ProviderConfig() + sshOn,
-			ExpectError: regexp.MustCompile(`(?s)Cannot tell which NAS the provider reaches.*no serial number`),
-		}},
+		Steps: []r.TestStep{
+			{
+				Config: s.ProviderConfig() + sshOn,
+				ExpectError: regexp.MustCompile(
+					`(?s)Cannot tell which NAS the provider reaches.*no serial number`,
+				),
+			},
+		},
 	})
 	if n := len(s.Calls(terminalAPI, "set")); n != 0 {
 		t.Errorf("have %d writes, want none", n)

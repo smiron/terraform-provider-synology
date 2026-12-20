@@ -106,12 +106,16 @@ func TestImage_ImportRefusesAnAmbiguousName(t *testing.T) {
 	fakeImages(s, ubuntu("img-1"), ubuntu("img-2"))
 	r.UnitTest(t, r.TestCase{
 		ProtoV6ProviderFactories: acctest.UnitProviderFactories(),
-		Steps: []r.TestStep{{
-			Config:        s.ProviderConfig() + ubuntuConfig,
-			ResourceName:  imageAddr,
-			ImportState:   true,
-			ImportStateId: "ubuntu.iso",
-			ExpectError:   regexp.MustCompile(`2 images are named "ubuntu.iso": import one by its ID`),
-		}},
+		Steps: []r.TestStep{
+			{
+				Config:        s.ProviderConfig() + ubuntuConfig,
+				ResourceName:  imageAddr,
+				ImportState:   true,
+				ImportStateId: "ubuntu.iso",
+				ExpectError: regexp.MustCompile(
+					`2 images are named "ubuntu.iso": import one by its ID`,
+				),
+			},
+		},
 	})
 }

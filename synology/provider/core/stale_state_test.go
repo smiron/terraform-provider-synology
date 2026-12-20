@@ -387,7 +387,11 @@ func TestTaskUpdate_KeepsDSMScheduleWhenNoneIsConfigured(t *testing.T) {
 				}, 0
 			})
 			var got core.TaskRequest
-			p := &TaskResource{options: allowAllTasks, client: captureTaskUpdate{got: &got}, raw: testClient(t, s)}
+			p := &TaskResource{
+				options: allowAllTasks,
+				client:  captureTaskUpdate{got: &got},
+				raw:     testClient(t, s),
+			}
 
 			state := TaskResourceModel{
 				ID: types.Int64Value(

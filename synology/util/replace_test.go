@@ -27,9 +27,24 @@ func TestRequiresReplaceUnlessImported(t *testing.T) {
 		plan  types.String
 		want  bool
 	}{
-		{"imported: no source in state", model{types.StringNull(), types.StringNull()}, types.StringValue("x"), false},
-		{"new content", model{types.StringValue("x"), types.StringNull()}, types.StringValue("y"), true},
-		{"from url to content", model{types.StringNull(), types.StringValue("https://x")}, types.StringValue("y"), true},
+		{
+			"imported: no source in state",
+			model{types.StringNull(), types.StringNull()},
+			types.StringValue("x"),
+			false,
+		},
+		{
+			"new content",
+			model{types.StringValue("x"), types.StringNull()},
+			types.StringValue("y"),
+			true,
+		},
+		{
+			"from url to content",
+			model{types.StringNull(), types.StringValue("https://x")},
+			types.StringValue("y"),
+			true,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

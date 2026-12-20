@@ -30,7 +30,11 @@ func protectionSteps(
 		{
 			Config: protected,
 			ConfigStateChecks: []statecheck.StateCheck{
-				statecheck.ExpectKnownValue(addr, tfjsonpath.New("deletion_protection"), knownvalue.Bool(true)),
+				statecheck.ExpectKnownValue(
+					addr,
+					tfjsonpath.New("deletion_protection"),
+					knownvalue.Bool(true),
+				),
 			},
 		},
 		{
@@ -99,7 +103,11 @@ resource "synology_core_user" "ana" {
 			{
 				Config: config,
 				ConfigStateChecks: []statecheck.StateCheck{
-					statecheck.ExpectKnownValue(userAddr, tfjsonpath.New("deletion_protection"), knownvalue.Bool(true)),
+					statecheck.ExpectKnownValue(
+						userAddr,
+						tfjsonpath.New("deletion_protection"),
+						knownvalue.Bool(true),
+					),
 				},
 			},
 			{
@@ -184,7 +192,10 @@ func deleteRefused(t *testing.T, res fwresource.Resource, model any) {
 	if !resp.Diagnostics.HasError() {
 		t.Fatal("Delete went ahead while deletion_protection is true")
 	}
-	if got := resp.Diagnostics.Errors()[0].Summary(); !strings.Contains(got, "protected from deletion") {
+	if got := resp.Diagnostics.Errors()[0].Summary(); !strings.Contains(
+		got,
+		"protected from deletion",
+	) {
 		t.Errorf("Delete error = %q, want one about deletion protection", got)
 	}
 }

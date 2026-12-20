@@ -308,14 +308,35 @@ func (p *SynologyProvider) Configure(
 	}
 	options := providerdata.Options{User: user, Port: portOf(host)}
 	var optErr error
-	if options.AllowScriptTasks, optErr = strictBool(data.AllowScriptTasks, SYNOLOGY_ALLOW_SCRIPT_TASKS); optErr != nil {
-		resp.Diagnostics.AddAttributeError(path.Root("allow_script_tasks"), "Invalid provider configuration", optErr.Error())
+	if options.AllowScriptTasks, optErr = strictBool(
+		data.AllowScriptTasks,
+		SYNOLOGY_ALLOW_SCRIPT_TASKS,
+	); optErr != nil {
+		resp.Diagnostics.AddAttributeError(
+			path.Root("allow_script_tasks"),
+			"Invalid provider configuration",
+			optErr.Error(),
+		)
 	}
-	if options.AllowRootTasks, optErr = strictBool(data.AllowRootTasks, SYNOLOGY_ALLOW_ROOT_TASKS); optErr != nil {
-		resp.Diagnostics.AddAttributeError(path.Root("allow_root_tasks"), "Invalid provider configuration", optErr.Error())
+	if options.AllowRootTasks, optErr = strictBool(
+		data.AllowRootTasks,
+		SYNOLOGY_ALLOW_ROOT_TASKS,
+	); optErr != nil {
+		resp.Diagnostics.AddAttributeError(
+			path.Root("allow_root_tasks"),
+			"Invalid provider configuration",
+			optErr.Error(),
+		)
 	}
-	if options.AllowNASRebind, optErr = strictBool(data.AllowNASRebind, SYNOLOGY_ALLOW_NAS_REBIND); optErr != nil {
-		resp.Diagnostics.AddAttributeError(path.Root("allow_nas_rebind"), "Invalid provider configuration", optErr.Error())
+	if options.AllowNASRebind, optErr = strictBool(
+		data.AllowNASRebind,
+		SYNOLOGY_ALLOW_NAS_REBIND,
+	); optErr != nil {
+		resp.Diagnostics.AddAttributeError(
+			path.Root("allow_nas_rebind"),
+			"Invalid provider configuration",
+			optErr.Error(),
+		)
 	}
 	if options.AllowRootTasks && !options.AllowScriptTasks {
 		resp.Diagnostics.AddAttributeError(
@@ -367,7 +388,8 @@ func (p *SynologyProvider) Configure(
 			path.Root("password"),
 			"invalid provider configuration",
 			"password information is not provided: set password or password_file, or SYNOLOGY_PASSWORD or "+
-				"SYNOLOGY_PASSWORD_FILE"))
+				"SYNOLOGY_PASSWORD_FILE",
+		))
 	}
 
 	if resp.Diagnostics.HasError() {
@@ -409,7 +431,10 @@ func (p *SynologyProvider) Configure(
 	if !ok {
 		resp.Diagnostics.AddError(
 			"internal error",
-			fmt.Sprintf("unexpected HTTP transport %T: cannot set up TLS", cli.Client().HTTPClient.Transport),
+			fmt.Sprintf(
+				"unexpected HTTP transport %T: cannot set up TLS",
+				cli.Client().HTTPClient.Transport,
+			),
 		)
 		return
 	}
@@ -501,7 +526,11 @@ func (p *SynologyProvider) Configure(
 		resp.Diagnostics.Append(
 			diag.NewErrorDiagnostic(
 				"login to Synology station failed",
-				fmt.Sprintf("Unable to login to Synology station, got error: %s%s", err, certificateHint(err)),
+				fmt.Sprintf(
+					"Unable to login to Synology station, got error: %s%s",
+					err,
+					certificateHint(err),
+				),
 			),
 		)
 		return

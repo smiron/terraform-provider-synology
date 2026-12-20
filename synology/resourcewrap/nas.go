@@ -39,22 +39,38 @@ var (
 	_ resource.ResourceWithValidateConfig = &bound{}
 )
 
-func (b *bound) Metadata(ctx context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
+func (b *bound) Metadata(
+	ctx context.Context,
+	req resource.MetadataRequest,
+	resp *resource.MetadataResponse,
+) {
 	b.inner.Metadata(ctx, req, resp)
 }
 
-func (b *bound) Schema(ctx context.Context, req resource.SchemaRequest, resp *resource.SchemaResponse) {
+func (b *bound) Schema(
+	ctx context.Context,
+	req resource.SchemaRequest,
+	resp *resource.SchemaResponse,
+) {
 	b.inner.Schema(ctx, req, resp)
 }
 
-func (b *bound) Configure(ctx context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
+func (b *bound) Configure(
+	ctx context.Context,
+	req resource.ConfigureRequest,
+	resp *resource.ConfigureResponse,
+) {
 	b.data, _ = req.ProviderData.(*providerdata.Data)
 	if r, ok := b.inner.(resource.ResourceWithConfigure); ok {
 		r.Configure(ctx, req, resp)
 	}
 }
 
-func (b *bound) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+func (b *bound) ModifyPlan(
+	ctx context.Context,
+	req resource.ModifyPlanRequest,
+	resp *resource.ModifyPlanResponse,
+) {
 	if r, ok := b.inner.(resource.ResourceWithModifyPlan); ok {
 		r.ModifyPlan(ctx, req, resp)
 	}
@@ -99,7 +115,13 @@ type privateSetter interface {
 
 // check refuses an operation through an endpoint that reaches another NAS
 // than the one the resource is bound to. A resource with no binding passes.
-func (b *bound) check(ctx context.Context, private privateGetter, now string, rebind bool, diags *diag.Diagnostics) {
+func (b *bound) check(
+	ctx context.Context,
+	private privateGetter,
+	now string,
+	rebind bool,
+	diags *diag.Diagnostics,
+) {
 	if now == "" || private == nil {
 		return
 	}
@@ -109,7 +131,11 @@ func (b *bound) check(ctx context.Context, private privateGetter, now string, re
 		return
 	}
 	var was binding
-	if err := json.Unmarshal(raw, &was); err != nil || was.Digest == "" || was.Digest == now || rebind {
+	if err := json.Unmarshal(
+		raw,
+		&was,
+	); err != nil || was.Digest == "" || was.Digest == now ||
+		rebind {
 		return
 	}
 	diags.AddError(
@@ -130,7 +156,11 @@ func bind(ctx context.Context, private privateSetter, now string, diags *diag.Di
 	diags.Append(private.SetKey(ctx, privateKey, value)...)
 }
 
-func (b *bound) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
+func (b *bound) Create(
+	ctx context.Context,
+	req resource.CreateRequest,
+	resp *resource.CreateResponse,
+) {
 	// Identified before anything is created: an object created where the
 	// NAS cannot be identified would be one no later operation could reach.
 	now := b.digest(ctx, &resp.Diagnostics)
@@ -161,7 +191,11 @@ func (b *bound) Read(ctx context.Context, req resource.ReadRequest, resp *resour
 	}
 }
 
-func (b *bound) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
+func (b *bound) Update(
+	ctx context.Context,
+	req resource.UpdateRequest,
+	resp *resource.UpdateResponse,
+) {
 	now := b.digest(ctx, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
@@ -178,7 +212,11 @@ func (b *bound) Update(ctx context.Context, req resource.UpdateRequest, resp *re
 	}
 }
 
-func (b *bound) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
+func (b *bound) Delete(
+	ctx context.Context,
+	req resource.DeleteRequest,
+	resp *resource.DeleteResponse,
+) {
 	now := b.digest(ctx, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
@@ -194,35 +232,44 @@ func (b *bound) Delete(ctx context.Context, req resource.DeleteRequest, resp *re
 
 // boundImportable is a bound resource that can be imported. The read that
 // follows an import binds it.
-type boundImportable struct{ *bound }
+type boundImportable struct {
+	*bound
+	importer resource.ResourceWithImportState
+}
 
 var _ resource.ResourceWithImportState = &boundImportable{}
 
 func (b *boundImportable) ImportState(
 	ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse,
 ) {
-	b.inner.(resource.ResourceWithImportState).ImportState(ctx, req, resp)
+	b.importer.ImportState(ctx, req, resp)
 }
 
 // boundWithIdentity is a bound resource with a resource identity.
-type boundWithIdentity struct{ boundImportable }
+type boundWithIdentity struct {
+	boundImportable
+	identifier resource.ResourceWithIdentity
+}
 
 var _ resource.ResourceWithIdentity = &boundWithIdentity{}
 
 func (b *boundWithIdentity) IdentitySchema(
 	ctx context.Context, req resource.IdentitySchemaRequest, resp *resource.IdentitySchemaResponse,
 ) {
-	b.inner.(resource.ResourceWithIdentity).IdentitySchema(ctx, req, resp)
+	b.identifier.IdentitySchema(ctx, req, resp)
 }
 
 // boundIdentityOnly is a bound resource with a resource identity that
 // cannot be imported.
-type boundIdentityOnly struct{ *bound }
+type boundIdentityOnly struct {
+	*bound
+	identifier resource.ResourceWithIdentity
+}
 
 var _ resource.ResourceWithIdentity = &boundIdentityOnly{}
 
 func (b *boundIdentityOnly) IdentitySchema(
 	ctx context.Context, req resource.IdentitySchemaRequest, resp *resource.IdentitySchemaResponse,
 ) {
-	b.inner.(resource.ResourceWithIdentity).IdentitySchema(ctx, req, resp)
+	b.identifier.IdentitySchema(ctx, req, resp)
 }

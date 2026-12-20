@@ -601,7 +601,9 @@ func TestShare_ALostReplyIsNotSentAgain(t *testing.T) {
 					volume              = "/volume1"
 					deletion_protection = false
 				`),
-				ExpectError: regexp.MustCompile(`(?s)DSM may have carried out the request,.*not sent again`),
+				ExpectError: regexp.MustCompile(
+					`(?s)DSM may have carried out the request,.*not sent again`,
+				),
 			},
 		},
 	})

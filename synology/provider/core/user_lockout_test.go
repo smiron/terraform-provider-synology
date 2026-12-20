@@ -48,10 +48,16 @@ resource "synology_core_user" "ana" {
 				ImportStateId:      "ana",
 				ImportStatePersist: true,
 			},
-			{Config: own(`expired = "now"`), ExpectError: regexp.MustCompile(`(?s)set\s+its\s+expiry\s+to\s+"now"`)},
+			{
+				Config:      own(`expired = "now"`),
+				ExpectError: regexp.MustCompile(`(?s)set\s+its\s+expiry\s+to\s+"now"`),
+			},
 			{Config: own(`expired = "2030-01-01"`), ExpectError: refused},
 			{
-				Config:      signedInAs(s, "ana") + `resource "synology_core_user" "ana" { name = "ana.maria" }`,
+				Config: signedInAs(
+					s,
+					"ana",
+				) + `resource "synology_core_user" "ana" { name = "ana.maria" }`,
 				ExpectError: regexp.MustCompile(`(?s)rename\s+it`),
 			},
 			{

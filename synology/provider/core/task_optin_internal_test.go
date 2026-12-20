@@ -38,7 +38,11 @@ func taskSchema(t *testing.T) resource.SchemaResponse {
 
 // modifyTaskPlan runs ModifyPlan from state to plan; a nil model is an
 // absent one (a create, or a destroy).
-func modifyTaskPlan(t *testing.T, opts providerdata.Options, state, plan *TaskResourceModel) diag.Diagnostics {
+func modifyTaskPlan(
+	t *testing.T,
+	opts providerdata.Options,
+	state, plan *TaskResourceModel,
+) diag.Diagnostics {
 	t.Helper()
 	ctx := context.Background()
 	sch := taskSchema(t).Schema
@@ -109,7 +113,11 @@ func TestTaskOptIn_DestroyNeedsNoOptInUnlessItRunsTheTask(t *testing.T) {
 
 	state.Run = types.BoolValue(true)
 	state.When = types.StringValue("destroy")
-	wantRefusal(t, modifyTaskPlan(t, providerdata.Options{}, &state, nil), "need allow_script_tasks")
+	wantRefusal(
+		t,
+		modifyTaskPlan(t, providerdata.Options{}, &state, nil),
+		"need allow_script_tasks",
+	)
 }
 
 func TestTaskOptIn_DeleteRefusesToRunTheTaskBeforeAnyCall(t *testing.T) {

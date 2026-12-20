@@ -173,7 +173,10 @@ func TestRename_IsRecordedWhenALaterStepFails(t *testing.T) {
 			Steps: []r.TestStep{
 				{
 					// An imported user is protected from deletion.
-					Config:             userConfig(s, "name = \"ana\"\n deletion_protection = true"),
+					Config: userConfig(
+						s,
+						"name = \"ana\"\n deletion_protection = true",
+					),
 					ResourceName:       userAddr,
 					ImportState:        true,
 					ImportStateId:      "ana",
@@ -181,14 +184,20 @@ func TestRename_IsRecordedWhenALaterStepFails(t *testing.T) {
 				},
 				{
 					// Renamed, then the group DSM does not have fails.
-					Config:      userConfig(s, "name = \"ana.maria\"\n groups = [\"nope\"]\n deletion_protection = true"),
+					Config: userConfig(
+						s,
+						"name = \"ana.maria\"\n groups = [\"nope\"]\n deletion_protection = true",
+					),
 					ExpectError: regexp.MustCompile(`Failed to set the user's groups`),
 				},
 				{
 					// The join failed, so the user is in no group, as
 					// configuration now says: nothing to do. Without the
 					// rename in state this would plan to create the user.
-					Config: userConfig(s, "name = \"ana.maria\"\n groups = []\n deletion_protection = true"),
+					Config: userConfig(
+						s,
+						"name = \"ana.maria\"\n groups = []\n deletion_protection = true",
+					),
 					ConfigPlanChecks: r.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
 						plancheck.ExpectEmptyPlan(),
 					}},

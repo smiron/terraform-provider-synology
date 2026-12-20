@@ -30,7 +30,11 @@ func TestWrap_KeepsTheResourcesOptionalInterfaces(t *testing.T) {
 	for _, factory := range factories {
 		inner, wrapped := factory(), resourcewrap.Wrap(factory)()
 		meta := &resource.MetadataResponse{}
-		inner.Metadata(context.Background(), resource.MetadataRequest{ProviderTypeName: "synology"}, meta)
+		inner.Metadata(
+			context.Background(),
+			resource.MetadataRequest{ProviderTypeName: "synology"},
+			meta,
+		)
 		name := meta.TypeName
 
 		_, innerImport := inner.(resource.ResourceWithImportState)

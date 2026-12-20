@@ -73,7 +73,12 @@ var packageSettleTime = 90 * time.Second
 // shows it installed and running, or stopped, as run asks. It warns about
 // what DSM does not show; state keeps the plan, and the next plan shows the
 // difference.
-func (p *PackageResource) readBack(ctx context.Context, name string, run bool, diags *diag.Diagnostics) {
+func (p *PackageResource) readBack(
+	ctx context.Context,
+	name string,
+	run bool,
+	diags *diag.Diagnostics,
+) {
 	installed := false
 	status := ""
 	_, err := webapi.SettleFor(ctx, packageSettleTime, func(ctx context.Context) (bool, error) {
@@ -103,14 +108,23 @@ func (p *PackageResource) readBack(ctx context.Context, name string, run bool, d
 	case !installed:
 		diags.AddWarning(
 			"DSM does not show the package",
-			fmt.Sprintf("DSM accepted package %q, but does not list it as installed. The next plan will show "+
-				"what DSM has.", name),
+			fmt.Sprintf(
+				"DSM accepted package %q, but does not list it as installed. The next plan will show "+
+					"what DSM has.",
+				name,
+			),
 		)
 	case status != "" && strings.EqualFold(status, "running") != run:
 		diags.AddWarning(
 			"Package is not "+want,
-			fmt.Sprintf("DSM reports package %q as %q after %s; run says it should be %s. The next plan will "+
-				"show the difference.", name, status, packageSettleTime, want),
+			fmt.Sprintf(
+				"DSM reports package %q as %q after %s; run says it should be %s. The next plan will "+
+					"show the difference.",
+				name,
+				status,
+				packageSettleTime,
+				want,
+			),
 		)
 	}
 }
@@ -276,7 +290,10 @@ func (p *PackageResource) Read(
 		installed, listErr := p.installed(ctx, name)
 		switch {
 		case listErr != nil:
-			resp.Diagnostics.AddError("Failed to read package", fmt.Sprintf("%v; listing packages: %v", err, listErr))
+			resp.Diagnostics.AddError(
+				"Failed to read package",
+				fmt.Sprintf("%v; listing packages: %v", err, listErr),
+			)
 		case !installed:
 			resp.State.RemoveResource(ctx)
 		default:
@@ -285,7 +302,10 @@ func (p *PackageResource) Read(
 		return
 	}
 	if pkg == nil {
-		resp.Diagnostics.AddError("Failed to read package", fmt.Sprintf("DSM gave no answer for package %q.", name))
+		resp.Diagnostics.AddError(
+			"Failed to read package",
+			fmt.Sprintf("DSM gave no answer for package %q.", name),
+		)
 		return
 	}
 
@@ -586,6 +606,9 @@ func (p *PackageResource) ImportState(
 
 // ImportID implements resourcewrap.ImportIDer: the resource is imported by
 // its name.
-func (*PackageResource) ImportID(ctx context.Context, state tfsdk.State) (string, diag.Diagnostics) {
+func (*PackageResource) ImportID(
+	ctx context.Context,
+	state tfsdk.State,
+) (string, diag.Diagnostics) {
 	return util.ImportIDFrom(ctx, state, "name")
 }

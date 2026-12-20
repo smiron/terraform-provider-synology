@@ -24,13 +24,32 @@ func updateTaskWithScriptWO(t *testing.T, newVersion int64) string {
 		}, 0
 	})
 	var got core.TaskRequest
-	p := &TaskResource{options: allowAllTasks, client: captureTaskUpdate{got: &got}, raw: testClient(t, s)}
+	p := &TaskResource{
+		options: allowAllTasks,
+		client:  captureTaskUpdate{got: &got},
+		raw:     testClient(t, s),
+	}
 	state := TaskResourceModel{
-		ID: types.Int64Value(7), Name: types.StringValue("job"), User: types.StringValue("terraform"),
-		Script: types.StringNull(), ScriptWO: types.StringNull(), ScriptWOVersion: types.Int64Value(1),
-		Schedule: types.StringValue("0 3 * * *"), Service: types.StringNull(), Enable: types.BoolValue(true),
-		NotifyEnable: types.BoolValue(false), NotifyIfError: types.BoolValue(false),
-		NotifyMail: types.StringValue(""), Run: types.BoolValue(false), When: types.StringValue("apply"),
+		ID: types.Int64Value(
+			7,
+		),
+		Name:            types.StringValue("job"),
+		User:            types.StringValue("terraform"),
+		Script:          types.StringNull(),
+		ScriptWO:        types.StringNull(),
+		ScriptWOVersion: types.Int64Value(1),
+		Schedule: types.StringValue(
+			"0 3 * * *",
+		),
+		Service:       types.StringNull(),
+		Enable:        types.BoolValue(true),
+		NotifyEnable:  types.BoolValue(false),
+		NotifyIfError: types.BoolValue(false),
+		NotifyMail: types.StringValue(
+			"",
+		),
+		Run:  types.BoolValue(false),
+		When: types.StringValue("apply"),
 	}
 	plan := state
 	plan.Enable = types.BoolValue(false)
@@ -80,7 +99,10 @@ type eventCapture struct {
 	got *core.EventRequest
 }
 
-func (e eventCapture) EventUpdate(_ context.Context, req core.EventRequest) (*core.EventResult, error) {
+func (e eventCapture) EventUpdate(
+	_ context.Context,
+	req core.EventRequest,
+) (*core.EventResult, error) {
 	*e.got = req
 	return &core.EventResult{}, nil
 }
@@ -96,12 +118,22 @@ func updateEventWithScriptWO(t *testing.T, newVersion int64) string {
 		}, 0
 	})
 	var got core.EventRequest
-	p := &EventResource{options: allowAllTasks, client: eventCapture{testClient(t, s).CoreAPI(), &got}}
+	p := &EventResource{
+		options: allowAllTasks,
+		client:  eventCapture{testClient(t, s).CoreAPI(), &got},
+	}
 	when := types.ListValueMust(types.StringType, []attr.Value{types.StringValue("apply")})
 	state := EventResourceModel{
-		Name: types.StringValue("on boot"), Script: types.StringNull(), ScriptWO: types.StringNull(),
-		ScriptWOVersion: types.Int64Value(1), User: types.StringValue("backup"),
-		Event: types.StringValue("bootup"), Run: types.BoolValue(false), When: when,
+		Name: types.StringValue(
+			"on boot",
+		),
+		Script:          types.StringNull(),
+		ScriptWO:        types.StringNull(),
+		ScriptWOVersion: types.Int64Value(1),
+		User:            types.StringValue("backup"),
+		Event:           types.StringValue("bootup"),
+		Run:             types.BoolValue(false),
+		When:            when,
 	}
 	plan := state
 	plan.Event = types.StringValue("shutdown")

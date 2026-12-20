@@ -480,7 +480,10 @@ func (f *FileResource) ImportState(
 	if !strings.HasPrefix(req.ID, "/") {
 		resp.Diagnostics.AddError(
 			"Invalid import ID",
-			fmt.Sprintf("The ID is the file's path, starting with its shared folder, such as /docker/app/config.yml; got %q.", req.ID),
+			fmt.Sprintf(
+				"The ID is the file's path, starting with its shared folder, such as /docker/app/config.yml; got %q.",
+				req.ID,
+			),
 		)
 		return
 	}

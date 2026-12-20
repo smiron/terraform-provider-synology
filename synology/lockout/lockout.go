@@ -42,7 +42,8 @@ func Settings(opts providerdata.Options, api string, current, next map[string]an
 	return fmt.Errorf(
 		"the provider connects to DSM on port %d, and moving DSM's HTTPS port to %d would cut it off in "+
 			"the middle of the apply. Change the port in DSM, then point the provider's host at the new port",
-		have, want,
+		have,
+		want,
 	)
 }
 

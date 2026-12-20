@@ -36,7 +36,9 @@ func resolvePassword(password, passwordFile types.String) (string, error) {
 	switch {
 	case fromEnv != "" && fileFromEnv != "":
 		return "", fmt.Errorf(
-			"%s and %s are both set: set one", SYNOLOGY_PASSWORD_ENV_VAR, SYNOLOGY_PASSWORD_FILE_ENV_VAR,
+			"%s and %s are both set: set one",
+			SYNOLOGY_PASSWORD_ENV_VAR,
+			SYNOLOGY_PASSWORD_FILE_ENV_VAR,
 		)
 	case fromEnv != "":
 		return fromEnv, nil

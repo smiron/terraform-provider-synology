@@ -43,7 +43,10 @@ func folderDeleteRefused(t *testing.T, protection types.Bool) {
 	if !resp.Diagnostics.HasError() {
 		t.Fatal("Delete went ahead while deletion_protection is true")
 	}
-	if got := resp.Diagnostics.Errors()[0].Summary(); !strings.Contains(got, "protected from deletion") {
+	if got := resp.Diagnostics.Errors()[0].Summary(); !strings.Contains(
+		got,
+		"protected from deletion",
+	) {
 		t.Errorf("Delete error = %q, want one about deletion protection", got)
 	}
 }

@@ -52,7 +52,10 @@ func (b *boundWithImportID) IdentitySchema(
 
 // setIdentity writes the identity of the object in state.
 func (b *boundWithImportID) setIdentity(
-	ctx context.Context, state tfsdk.State, identity *tfsdk.ResourceIdentity, diags *diag.Diagnostics,
+	ctx context.Context,
+	state tfsdk.State,
+	identity *tfsdk.ResourceIdentity,
+	diags *diag.Diagnostics,
 ) {
 	if identity == nil || state.Raw.IsNull() || diags.HasError() {
 		return
@@ -65,17 +68,29 @@ func (b *boundWithImportID) setIdentity(
 	diags.Append(identity.SetAttribute(ctx, path.Root("id"), id)...)
 }
 
-func (b *boundWithImportID) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
+func (b *boundWithImportID) Create(
+	ctx context.Context,
+	req resource.CreateRequest,
+	resp *resource.CreateResponse,
+) {
 	b.bound.Create(ctx, req, resp)
 	b.setIdentity(ctx, resp.State, resp.Identity, &resp.Diagnostics)
 }
 
-func (b *boundWithImportID) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
+func (b *boundWithImportID) Read(
+	ctx context.Context,
+	req resource.ReadRequest,
+	resp *resource.ReadResponse,
+) {
 	b.bound.Read(ctx, req, resp)
 	b.setIdentity(ctx, resp.State, resp.Identity, &resp.Diagnostics)
 }
 
-func (b *boundWithImportID) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
+func (b *boundWithImportID) Update(
+	ctx context.Context,
+	req resource.UpdateRequest,
+	resp *resource.UpdateResponse,
+) {
 	b.bound.Update(ctx, req, resp)
 	b.setIdentity(ctx, resp.State, resp.Identity, &resp.Diagnostics)
 }

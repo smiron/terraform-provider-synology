@@ -99,10 +99,18 @@ resource "synology_filestation_file" "config" {
 				ImportStateCheck: func(states []*terraform.InstanceState) error {
 					a := states[0].Attributes
 					if a["content"] != content {
-						return fmt.Errorf("content after import = %q, want %q", a["content"], content)
+						return fmt.Errorf(
+							"content after import = %q, want %q",
+							a["content"],
+							content,
+						)
 					}
 					if a["real_path"] != "/volume1/docker/app/config.yml" || a["md5"] == "" {
-						return fmt.Errorf("real_path %q, md5 %q: want both read from DSM", a["real_path"], a["md5"])
+						return fmt.Errorf(
+							"real_path %q, md5 %q: want both read from DSM",
+							a["real_path"],
+							a["md5"],
+						)
 					}
 					return nil
 				},

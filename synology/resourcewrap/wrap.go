@@ -13,18 +13,18 @@ func Wrap(factory func() resource.Resource) func() resource.Resource {
 	return func() resource.Resource {
 		inner := factory()
 		b := &bound{inner: inner}
-		_, importable := inner.(resource.ResourceWithImportState)
-		_, identity := inner.(resource.ResourceWithIdentity)
+		importer, importable := inner.(resource.ResourceWithImportState)
+		identifier, identity := inner.(resource.ResourceWithIdentity)
 		ids, hasImportID := inner.(ImportIDer)
 		switch {
 		case importable && identity:
-			return &boundWithIdentity{boundImportable{b}}
+			return &boundWithIdentity{boundImportable{b, importer}, identifier}
 		case importable && hasImportID:
-			return &boundWithImportID{boundImportable: boundImportable{b}, ids: ids}
+			return &boundWithImportID{boundImportable: boundImportable{b, importer}, ids: ids}
 		case importable:
-			return &boundImportable{b}
+			return &boundImportable{b, importer}
 		case identity:
-			return &boundIdentityOnly{b}
+			return &boundIdentityOnly{b, identifier}
 		}
 		return b
 	}

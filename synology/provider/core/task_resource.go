@@ -112,7 +112,12 @@ func (p *TaskResource) detail(ctx context.Context, id int64) (taskDetail, bool, 
 // readBack reads a task back after a write until DSM shows what was sent,
 // and warns about anything DSM did not keep. State keeps the plan either
 // way: the next plan shows the difference.
-func (p *TaskResource) readBack(ctx context.Context, id int64, sent core.TaskRequest, diags *diag.Diagnostics) {
+func (p *TaskResource) readBack(
+	ctx context.Context,
+	id int64,
+	sent core.TaskRequest,
+	diags *diag.Diagnostics,
+) {
 	if p.raw == nil {
 		// Only a resource built in a test, with no DSM behind it, has none.
 		return
@@ -137,14 +142,18 @@ func (p *TaskResource) readBack(ctx context.Context, id int64, sent core.TaskReq
 	case !found:
 		diags.AddWarning(
 			"DSM does not show the task",
-			fmt.Sprintf("DSM accepted task %d, but does not list it. The next plan will show what DSM has.", id),
+			fmt.Sprintf(
+				"DSM accepted task %d, but does not list it. The next plan will show what DSM has.",
+				id,
+			),
 		)
 	case len(differing) > 0:
 		diags.AddWarning(
 			"DSM did not keep every value",
 			fmt.Sprintf(
 				"DSM accepted task %d, but has a different value for: %s. The next plan will show the difference.",
-				id, strings.Join(differing, ", "),
+				id,
+				strings.Join(differing, ", "),
 			),
 		)
 	}

@@ -30,8 +30,11 @@ func retryServer(t *testing.T, fn func(w http.ResponseWriter)) (*httptest.Server
 // dropConnection closes the connection after DSM has read the request, as a
 // DSM that carried out a request but whose reply was lost would appear.
 func dropConnection(w http.ResponseWriter) {
-	conn, _, err := w.(http.Hijacker).Hijack()
-	if err == nil {
+	hijacker, ok := w.(http.Hijacker)
+	if !ok {
+		panic("the test server cannot drop a connection")
+	}
+	if conn, _, err := hijacker.Hijack(); err == nil {
 		_ = conn.Close()
 	}
 }

@@ -77,11 +77,22 @@ func (p *PackageFeedResource) Create(
 		return false, nil
 	})
 	if !listed {
-		detail := fmt.Sprintf("DSM accepted package feed %q, but does not list it with URL %q.", feedName, feedURL)
+		detail := fmt.Sprintf(
+			"DSM accepted package feed %q, but does not list it with URL %q.",
+			feedName,
+			feedURL,
+		)
 		if listErr != nil {
-			detail = fmt.Sprintf("DSM accepted package feed %q, but reading it back failed: %v", feedName, listErr)
+			detail = fmt.Sprintf(
+				"DSM accepted package feed %q, but reading it back failed: %v",
+				feedName,
+				listErr,
+			)
 		}
-		resp.Diagnostics.AddWarning("Package feed not verified", detail+" The next plan will show what DSM has.")
+		resp.Diagnostics.AddWarning(
+			"Package feed not verified",
+			detail+" The next plan will show what DSM has.",
+		)
 	}
 
 	// Save data into Terraform state
@@ -278,6 +289,9 @@ func (p *PackageFeedResource) ImportState(
 
 // ImportID implements resourcewrap.ImportIDer: the resource is imported by
 // its name.
-func (*PackageFeedResource) ImportID(ctx context.Context, state tfsdk.State) (string, diag.Diagnostics) {
+func (*PackageFeedResource) ImportID(
+	ctx context.Context,
+	state tfsdk.State,
+) (string, diag.Diagnostics) {
 	return util.ImportIDFrom(ctx, state, "name")
 }

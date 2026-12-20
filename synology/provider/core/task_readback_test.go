@@ -36,13 +36,28 @@ func taskUpdateWith(t *testing.T, script func(n int32) string) []string {
 		}, 0
 	})
 	var got core.TaskRequest
-	p := &TaskResource{options: allowAllTasks, client: captureTaskUpdate{got: &got}, raw: testClient(t, s)}
+	p := &TaskResource{
+		options: allowAllTasks,
+		client:  captureTaskUpdate{got: &got},
+		raw:     testClient(t, s),
+	}
 	state := TaskResourceModel{
-		ID: types.Int64Value(7), Name: types.StringValue("job"), User: types.StringValue("terraform"),
-		Script: types.StringValue("echo old"), Schedule: types.StringValue("0 3 * * *"),
-		Service: types.StringNull(), Enable: types.BoolValue(true),
-		NotifyEnable: types.BoolValue(false), NotifyIfError: types.BoolValue(false),
-		NotifyMail: types.StringValue(""), Run: types.BoolValue(false), When: types.StringValue("apply"),
+		ID: types.Int64Value(
+			7,
+		),
+		Name:          types.StringValue("job"),
+		User:          types.StringValue("terraform"),
+		Script:        types.StringValue("echo old"),
+		Schedule:      types.StringValue("0 3 * * *"),
+		Service:       types.StringNull(),
+		Enable:        types.BoolValue(true),
+		NotifyEnable:  types.BoolValue(false),
+		NotifyIfError: types.BoolValue(false),
+		NotifyMail: types.StringValue(
+			"",
+		),
+		Run:  types.BoolValue(false),
+		When: types.StringValue("apply"),
 	}
 	plan := state
 	plan.Script = types.StringValue("echo new")

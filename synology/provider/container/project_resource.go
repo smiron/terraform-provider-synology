@@ -1588,6 +1588,9 @@ func (f *ProjectResource) findProject(ctx context.Context, id string) (*docker.P
 
 // ImportID implements resourcewrap.ImportIDer: the resource is imported by
 // its name.
-func (*ProjectResource) ImportID(ctx context.Context, state tfsdk.State) (string, diag.Diagnostics) {
+func (*ProjectResource) ImportID(
+	ctx context.Context,
+	state tfsdk.State,
+) (string, diag.Diagnostics) {
 	return util.ImportIDFrom(ctx, state, "name")
 }

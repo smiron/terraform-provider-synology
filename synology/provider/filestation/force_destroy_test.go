@@ -18,7 +18,11 @@ const fileDeleteAPI = "SYNO.FileStation.Delete"
 
 // deleteFolder destroys an unprotected /docker/app, which holds the given
 // entries, and returns the diagnostics.
-func deleteFolder(t *testing.T, force bool, entries ...string) (fwresource.DeleteResponse, *webapitest.Server) {
+func deleteFolder(
+	t *testing.T,
+	force bool,
+	entries ...string,
+) (fwresource.DeleteResponse, *webapitest.Server) {
 	t.Helper()
 	ctx := context.Background()
 	s := webapitest.New(t)
@@ -48,15 +52,26 @@ func deleteFolder(t *testing.T, force bool, entries ...string) (fwresource.Delet
 	}
 
 	res := filestation.NewFolderResource()
-	res.(fwresource.ResourceWithConfigure).Configure(ctx, fwresource.ConfigureRequest{ProviderData: c},
-		&fwresource.ConfigureResponse{})
+	configurable, ok := res.(fwresource.ResourceWithConfigure)
+	if !ok {
+		t.Fatal("the folder resource takes no provider data")
+	}
+	configurable.Configure(
+		ctx,
+		fwresource.ConfigureRequest{ProviderData: c},
+		&fwresource.ConfigureResponse{},
+	)
 	schemaResp := &fwresource.SchemaResponse{}
 	res.Schema(ctx, fwresource.SchemaRequest{}, schemaResp)
 	state := tfsdk.State{Schema: schemaResp.Schema}
 	state.Set(ctx, filestation.FolderResourceModel{
-		Path: types.StringValue("/docker/app"), CreateParents: types.BoolValue(true),
-		RealPath: types.StringValue("/volume1/docker/app"), DeletionProtection: types.BoolValue(false),
-		ForceDestroy: types.BoolValue(force),
+		Path:          types.StringValue("/docker/app"),
+		CreateParents: types.BoolValue(true),
+		RealPath: types.StringValue(
+			"/volume1/docker/app",
+		),
+		DeletionProtection: types.BoolValue(false),
+		ForceDestroy:       types.BoolValue(force),
 	})
 	resp := fwresource.DeleteResponse{State: state}
 	res.Delete(ctx, fwresource.DeleteRequest{State: state}, &resp)

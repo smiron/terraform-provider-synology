@@ -410,6 +410,9 @@ func (r *SharePermissionResource) ImportState(
 
 // ImportID implements resourcewrap.ImportIDer: the resource is imported by
 // its id.
-func (*SharePermissionResource) ImportID(ctx context.Context, state tfsdk.State) (string, diag.Diagnostics) {
+func (*SharePermissionResource) ImportID(
+	ctx context.Context,
+	state tfsdk.State,
+) (string, diag.Diagnostics) {
 	return util.ImportIDFrom(ctx, state, "id")
 }

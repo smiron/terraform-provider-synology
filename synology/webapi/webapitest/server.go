@@ -339,8 +339,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	data, code := h(c)
 	if code == LostReply {
-		if conn, _, err := w.(http.Hijacker).Hijack(); err == nil {
-			_ = conn.Close()
+		if hijacker, ok := w.(http.Hijacker); ok {
+			if conn, _, err := hijacker.Hijack(); err == nil {
+				_ = conn.Close()
+			}
 		}
 		return
 	}

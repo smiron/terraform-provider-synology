@@ -49,8 +49,18 @@ func TestTaskOptIn_RefusedAtPlanWithoutAllowScriptTasks(t *testing.T) {
 	s := webapitest.New(t)
 	newFakeTasks(s, map[string]map[string]any{})
 	newFakeEvents(s)
-	refusedAtPlan(t, s, s.ProviderConfig()+newRootTask, regexp.MustCompile(`need allow_script_tasks`))
-	refusedAtPlan(t, s, s.ProviderConfig()+newRootEvent, regexp.MustCompile(`need allow_script_tasks`))
+	refusedAtPlan(
+		t,
+		s,
+		s.ProviderConfig()+newRootTask,
+		regexp.MustCompile(`need allow_script_tasks`),
+	)
+	refusedAtPlan(
+		t,
+		s,
+		s.ProviderConfig()+newRootEvent,
+		regexp.MustCompile(`need allow_script_tasks`),
+	)
 }
 
 func TestTaskOptIn_RefusedAtPlanWithoutAllowRootTasks(t *testing.T) {
@@ -65,7 +75,12 @@ func TestTaskOptIn_RefusedAtPlanWithoutAllowRootTasks(t *testing.T) {
 func TestTaskOptIn_RootTasksNeedScriptTasksToo(t *testing.T) {
 	s := webapitest.New(t)
 	provider := s.ProviderBlock("skip_cert_check = true\n  allow_root_tasks = true")
-	refusedAtPlan(t, s, provider+newRootTask, regexp.MustCompile(`(?s)allow_root_tasks needs\s+allow_script_tasks`))
+	refusedAtPlan(
+		t,
+		s,
+		provider+newRootTask,
+		regexp.MustCompile(`(?s)allow_root_tasks needs\s+allow_script_tasks`),
+	)
 }
 
 func TestTaskOptIn_AMistypedEnvironmentValueIsAnError(t *testing.T) {

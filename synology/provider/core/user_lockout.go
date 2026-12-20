@@ -15,7 +15,10 @@ import (
 // would fail. plan is nil for a destroy. sendPassword says whether the
 // change sends a new password.
 func ownAccountChanges(
-	ctx context.Context, opts providerdata.Options, state UserResourceModel, plan *UserResourceModel,
+	ctx context.Context,
+	opts providerdata.Options,
+	state UserResourceModel,
+	plan *UserResourceModel,
 	sendPassword bool,
 ) []string {
 	if !lockout.IsOwnAccount(opts, state.Name.ValueString()) {
@@ -32,11 +35,16 @@ func ownAccountChanges(
 		out = append(out, "change its password")
 	}
 	if !plan.Expired.IsNull() && !plan.Expired.IsUnknown() &&
-		canonicalExpiry(plan.Expired.ValueString()) != canonicalExpiry(state.Expired.ValueString()) &&
+		canonicalExpiry(
+			plan.Expired.ValueString(),
+		) != canonicalExpiry(
+			state.Expired.ValueString(),
+		) &&
 		plan.Expired.ValueString() != "normal" {
 		out = append(out, fmt.Sprintf("set its expiry to %q", plan.Expired.ValueString()))
 	}
-	if inGroup(ctx, state, lockout.AdminGroup) && !plan.Groups.IsNull() && !plan.Groups.IsUnknown() &&
+	if inGroup(ctx, state, lockout.AdminGroup) && !plan.Groups.IsNull() &&
+		!plan.Groups.IsUnknown() &&
 		!inGroup(ctx, *plan, lockout.AdminGroup) {
 		out = append(out, "remove it from "+lockout.AdminGroup)
 	}
@@ -68,7 +76,8 @@ func refuseOwnAccountChanges(diags *diag.Diagnostics, name string, changes []str
 			"The provider signs in to DSM as %q. This would %s, and the provider could then no longer sign "+
 				"in, or no longer manage DSM. Make that change in DSM, or sign the provider in with another "+
 				"administrator account and apply again.",
-			name, strings.Join(changes, ", "),
+			name,
+			strings.Join(changes, ", "),
 		),
 	)
 }

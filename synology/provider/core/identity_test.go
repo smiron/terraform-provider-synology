@@ -25,7 +25,10 @@ func TestGroup_IdentityFollowsTheName(t *testing.T) {
 		Steps: []r.TestStep{
 			{Config: groupConfig(s, `name = "family"`), ConfigStateChecks: identity("family")},
 			// A rename changes the ID, and the identity with it.
-			{Config: groupConfig(s, `name = "household"`), ConfigStateChecks: identity("household")},
+			{
+				Config:            groupConfig(s, `name = "household"`),
+				ConfigStateChecks: identity("household"),
+			},
 		},
 	})
 }

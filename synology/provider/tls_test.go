@@ -123,7 +123,10 @@ func TestTLS_RefusesACertificateThatMatchesNoPin(t *testing.T) {
 
 func TestTLS_ReadsPinsFromTheEnvironment(t *testing.T) {
 	s := tlsServer(t)
-	t.Setenv("SYNOLOGY_TLS_SPKI_SHA256", "  AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= , "+pinOf(s))
+	t.Setenv(
+		"SYNOLOGY_TLS_SPKI_SHA256",
+		"  AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= , "+pinOf(s),
+	)
 	signsIn(t, s.ProviderBlock(""))
 }
 
@@ -154,5 +157,9 @@ func TestTLS_RefusesACAFileWithoutCertificates(t *testing.T) {
 	if err := os.WriteFile(p, []byte("not a certificate\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	refused(t, s.ProviderBlock(`ca_file = "`+p+`"`), regexp.MustCompile(`(?s)holds\s+no\s+PEM\s+certificate`))
+	refused(
+		t,
+		s.ProviderBlock(`ca_file = "`+p+`"`),
+		regexp.MustCompile(`(?s)holds\s+no\s+PEM\s+certificate`),
+	)
 }

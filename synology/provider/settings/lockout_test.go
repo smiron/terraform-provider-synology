@@ -49,8 +49,10 @@ func TestLoginPortal_RefusesToMoveThePortTheProviderUses(t *testing.T) {
 	loginPortalDSM(s, own)
 
 	run(t, r.TestStep{
-		Config:      loginPortal(s, "https_port = 5555"),
-		ExpectError: regexp.MustCompile(`(?s)lock the provider out.*connects to DSM on\s+port ` + strconv.Itoa(own)),
+		Config: loginPortal(s, "https_port = 5555"),
+		ExpectError: regexp.MustCompile(
+			`(?s)lock the provider out.*connects to DSM on\s+port ` + strconv.Itoa(own),
+		),
 	})
 	if n := len(s.Calls(dsmWeb, "set")); n != 0 {
 		t.Errorf("have %d writes, want none", n)
@@ -64,7 +66,10 @@ func TestLoginPortal_OtherSettingsCanChange(t *testing.T) {
 
 	run(t, r.TestStep{
 		// The same port, and the HTTP port, which the provider does not use.
-		Config: loginPortal(s, fmt.Sprintf("https_port = %d\n  http_port = 5080\n  https_redirect = true", own)),
+		Config: loginPortal(
+			s,
+			fmt.Sprintf("https_port = %d\n  http_port = 5080\n  https_redirect = true", own),
+		),
 		Check: func(*terraform.State) error {
 			_, err := writeOf(s, dsmWeb)
 			return err

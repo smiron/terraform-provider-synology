@@ -56,14 +56,19 @@ func TestEvent_ImportAndRead(t *testing.T) {
 		"operation": script, "operation_type": "script",
 		"owner": map[string]any{"0": "root"},
 	})
-	config := s.ProviderBlock("skip_cert_check = true\n  allow_script_tasks = true\n  allow_root_tasks = true") + fmt.Sprintf(`
+	config := s.ProviderBlock(
+		"skip_cert_check = true\n  allow_script_tasks = true\n  allow_root_tasks = true",
+	) + fmt.Sprintf(
+		`
 resource "synology_core_event" "tun" {
   name   = "Load TUN"
   script = %q
   user   = "root"
   event  = "bootup"
 }
-`, script)
+`,
+		script,
+	)
 	const addr = "synology_core_event.tun"
 
 	r.UnitTest(t, r.TestCase{

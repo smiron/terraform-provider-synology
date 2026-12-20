@@ -109,7 +109,11 @@ func TestNetwork_UpdateRecreatesItAsPlanned(t *testing.T) {
 			{
 				Config: networkConfig(s, "172.30.0.0/24"),
 				ConfigStateChecks: []statecheck.StateCheck{
-					statecheck.ExpectKnownValue(addr, tfjsonpath.New("containers"), knownvalue.SetSizeExact(0)),
+					statecheck.ExpectKnownValue(
+						addr,
+						tfjsonpath.New("containers"),
+						knownvalue.SetSizeExact(0),
+					),
 				},
 			},
 			{
@@ -123,7 +127,11 @@ func TestNetwork_UpdateRecreatesItAsPlanned(t *testing.T) {
 				},
 				Config: networkConfig(s, "172.31.0.0/24"),
 				ConfigStateChecks: []statecheck.StateCheck{
-					statecheck.ExpectKnownValue(addr, tfjsonpath.New("subnet"), knownvalue.StringExact("172.31.0.0/24")),
+					statecheck.ExpectKnownValue(
+						addr,
+						tfjsonpath.New("subnet"),
+						knownvalue.StringExact("172.31.0.0/24"),
+					),
 					statecheck.ExpectKnownValue(addr, tfjsonpath.New("containers"),
 						knownvalue.SetExact([]knownvalue.Check{knownvalue.StringExact("web")})),
 				},

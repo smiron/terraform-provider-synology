@@ -148,7 +148,11 @@ func (p *EventResource) Create(
 // readBack reads a triggered task back after a write until DSM shows what
 // was sent, and warns about anything DSM did not keep. State keeps the plan
 // either way: the next plan shows the difference.
-func (p *EventResource) readBack(ctx context.Context, sent core.EventRequest, diags *diag.Diagnostics) {
+func (p *EventResource) readBack(
+	ctx context.Context,
+	sent core.EventRequest,
+	diags *diag.Diagnostics,
+) {
 	var differing []string
 	found := false
 	_, err := webapi.Settle(ctx, func(ctx context.Context) (bool, error) {
@@ -173,14 +177,18 @@ func (p *EventResource) readBack(ctx context.Context, sent core.EventRequest, di
 	case !found:
 		diags.AddWarning(
 			"DSM does not show the triggered task",
-			fmt.Sprintf("DSM accepted %q, but does not list it. The next plan will show what DSM has.", sent.Name),
+			fmt.Sprintf(
+				"DSM accepted %q, but does not list it. The next plan will show what DSM has.",
+				sent.Name,
+			),
 		)
 	case len(differing) > 0:
 		diags.AddWarning(
 			"DSM did not keep every value",
 			fmt.Sprintf(
 				"DSM accepted %q, but has a different value for: %s. The next plan will show the difference.",
-				sent.Name, strings.Join(differing, ", "),
+				sent.Name,
+				strings.Join(differing, ", "),
 			),
 		)
 	}
@@ -445,7 +453,10 @@ func (p *EventResource) Schema(
 					"`script_wo`. Exactly one of the two is required.",
 				Optional: true,
 				Validators: []validator.String{
-					stringvalidator.ExactlyOneOf(path.MatchRoot("script"), path.MatchRoot("script_wo")),
+					stringvalidator.ExactlyOneOf(
+						path.MatchRoot("script"),
+						path.MatchRoot("script_wo"),
+					),
 				},
 			},
 			"script_wo": schema.StringAttribute{

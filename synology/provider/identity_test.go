@@ -72,9 +72,13 @@ resource "synology_api_settings" "snapshots" {
 		Steps: []r.TestStep{
 			{
 				Config: config,
-				ConfigStateChecks: []statecheck.StateCheck{statecheck.ExpectIdentity(addr, map[string]knownvalue.Check{
-					"id": knownvalue.StringExact(`{"api":"` + api + `","parameters":{"name":"photo"}}`),
-				})},
+				ConfigStateChecks: []statecheck.StateCheck{
+					statecheck.ExpectIdentity(addr, map[string]knownvalue.Check{
+						"id": knownvalue.StringExact(
+							`{"api":"` + api + `","parameters":{"name":"photo"}}`,
+						),
+					}),
+				},
 			},
 			{
 				Config:          config,

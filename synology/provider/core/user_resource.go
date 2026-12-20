@@ -280,7 +280,8 @@ func (r *UserResource) ModifyPlan(
 			plan = &UserResourceModel{}
 			resp.Diagnostics.Append(req.Plan.Get(ctx, plan)...)
 			resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
-			sendPassword = !config.PasswordWO.IsNull() && !plan.PasswordWOVersion.Equal(state.PasswordWOVersion)
+			sendPassword = !config.PasswordWO.IsNull() &&
+				!plan.PasswordWOVersion.Equal(state.PasswordWOVersion)
 		}
 		if resp.Diagnostics.HasError() {
 			return

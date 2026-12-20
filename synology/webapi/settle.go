@@ -16,7 +16,10 @@ var SettleTime = 10 * time.Second
 //
 // It returns whether DSM showed the write, and the last error read returned
 // when it did not. read is called with a Repeatable context.
-func Settle(ctx context.Context, read func(ctx context.Context) (done bool, err error)) (bool, error) {
+func Settle(
+	ctx context.Context,
+	read func(ctx context.Context) (done bool, err error),
+) (bool, error) {
 	return SettleFor(ctx, SettleTime, read)
 }
 

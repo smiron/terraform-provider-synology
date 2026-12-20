@@ -704,7 +704,10 @@ func (r *ApiSettingsResource) ImportState(
 
 // ImportID implements resourcewrap.ImportIDer: the API's name, or the JSON
 // import ID with the parameters that pick the settings within it.
-func (*ApiSettingsResource) ImportID(ctx context.Context, state tfsdk.State) (string, diag.Diagnostics) {
+func (*ApiSettingsResource) ImportID(
+	ctx context.Context,
+	state tfsdk.State,
+) (string, diag.Diagnostics) {
 	var m ApiSettingsResourceModel
 	diags := state.Get(ctx, &m)
 	if diags.HasError() {

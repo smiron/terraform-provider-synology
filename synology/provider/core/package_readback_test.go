@@ -19,7 +19,10 @@ type packageStub struct {
 	reads    *atomic.Int32
 }
 
-func (p packageStub) PackageStart(context.Context, core.PackageControlRequest) (*core.PackageControlResponse, error) {
+func (p packageStub) PackageStart(
+	context.Context,
+	core.PackageControlRequest,
+) (*core.PackageControlResponse, error) {
 	return &core.PackageControlResponse{}, nil
 }
 
@@ -41,9 +44,14 @@ func startPackage(t *testing.T, statuses ...string) []string {
 
 	p := &PackageResource{client: packageStub{statuses: statuses, reads: &atomic.Int32{}}}
 	state := PackageResourceModel{
-		Name: types.StringValue("TextEditor"), Version: types.StringValue("1.0"),
-		File: types.StringNull(), URL: types.StringValue(""), Wizard: types.MapNull(types.StringType),
-		Beta: types.BoolValue(false), VolumePath: types.StringNull(), Run: types.BoolValue(false),
+		Name:               types.StringValue("TextEditor"),
+		Version:            types.StringValue("1.0"),
+		File:               types.StringNull(),
+		URL:                types.StringValue(""),
+		Wizard:             types.MapNull(types.StringType),
+		Beta:               types.BoolValue(false),
+		VolumePath:         types.StringNull(),
+		Run:                types.BoolValue(false),
 		DeletionProtection: types.BoolValue(true),
 	}
 	plan := state
