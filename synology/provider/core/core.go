@@ -45,6 +45,9 @@ func Resources() []func() resource.Resource {
 		NewFTPChrootRulesResource,
 		NewRsyncAccountResource,
 		NewSMBDFSLinksResource,
+		NewStorageScrubbingScheduleResource,
+		NewStorageSpaceReclamationScheduleResource,
+		NewStorageDedupeScheduleResource,
 	}
 }
 
