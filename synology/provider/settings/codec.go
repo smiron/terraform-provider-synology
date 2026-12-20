@@ -28,6 +28,9 @@ const (
 	kindInt
 	kindString
 	kindStringList
+	// kindStringSet is a set of strings, for values whose order DSM does
+	// not keep.
+	kindStringSet
 )
 
 // codec converts one attribute between Terraform and DSM.
@@ -478,4 +481,173 @@ func anyKey(dsm map[string]any, keys ...string) bool {
 		}
 	}
 	return false
+}
+
+// --- algorithms DSM lists with a flag ---------------------------------------
+
+// algorithmsCodec is a list of algorithms that DSM reports as every
+// algorithm it supports, each an object with its name and whether it is in
+// use, and that it takes back as the names to use. The attribute is the
+// names in use.
+type algorithmsCodec struct{ at keyPath }
+
+func (c algorithmsCodec) kind() kind              { return kindStringSet }
+func (c algorithmsCodec) keys() []string          { return []string{c.at.String()} }
+func (c algorithmsCodec) allowed() []string       { return nil }
+func (c algorithmsCodec) bounds() (lo, hi *int64) { return nil, nil }
+
+// supported reads DSM's list: every name, and the names in use.
+func (c algorithmsCodec) supported(dsm map[string]any) (all, inUse []string, ok bool, err error) {
+	raw, found := c.at.get(dsm)
+	if !found || raw == nil {
+		return nil, nil, false, nil
+	}
+	items, isList := raw.([]any)
+	if !isList {
+		return nil, nil, false, fmt.Errorf("%s: %v (%T) is not a list", c.at, raw, raw)
+	}
+	for i, item := range items {
+		// A bare name is taken as an algorithm in use.
+		if name, isText := item.(string); isText {
+			all = append(all, name)
+			inUse = append(inUse, name)
+			continue
+		}
+		obj, isObj := item.(map[string]any)
+		name, isText := obj["name"].(string)
+		if !isObj || !isText {
+			return nil, nil, false, fmt.Errorf("%s[%d]: %v is not an algorithm", c.at, i, item)
+		}
+		all = append(all, name)
+		if obj["in_use"] == true {
+			inUse = append(inUse, name)
+		}
+	}
+	return all, inUse, true, nil
+}
+
+func (c algorithmsCodec) decode(dsm map[string]any) (attr.Value, error) {
+	_, inUse, ok, err := c.supported(dsm)
+	if err != nil || !ok {
+		return types.SetNull(types.StringType), err
+	}
+	elems := make([]attr.Value, len(inUse))
+	for i, name := range inUse {
+		elems[i] = types.StringValue(name)
+	}
+	return types.SetValueMust(types.StringType, elems), nil
+}
+
+func (c algorithmsCodec) encode(v attr.Value, params, current map[string]any) error {
+	l, ok := v.(types.Set)
+	if !ok {
+		return fmt.Errorf("%s: %T is not a set", c.at, v)
+	}
+	all, _, listed, err := c.supported(current)
+	if err != nil {
+		return err
+	}
+	out := make([]string, 0, len(l.Elements()))
+	for i, e := range l.Elements() {
+		s, ok := e.(types.String)
+		if !ok || s.IsNull() || s.IsUnknown() {
+			return fmt.Errorf("%s[%d] is not text", c.at, i)
+		}
+		if listed && !slices.Contains(all, s.ValueString()) {
+			return fmt.Errorf(
+				"%s: this DSM does not support %q; it supports %s",
+				c.at, s.ValueString(), strings.Join(all, ", "),
+			)
+		}
+		out = append(out, s.ValueString())
+	}
+	if len(out) == 0 {
+		return fmt.Errorf("%s: at least one algorithm is needed", c.at)
+	}
+	c.at.set(params, current, out)
+	return nil
+}
+
+func (c algorithmsCodec) sample(dsm map[string]any) {
+	c.at.sample(dsm, []any{
+		map[string]any{"name": "sample", "in_use": true, "hardware_support": false, "security_level": 2},
+		map[string]any{"name": "unused", "in_use": false, "hardware_support": false, "security_level": 0},
+	})
+}
+
+// sampleWritten adds what a write of sample's value sends: the names in use.
+func (c algorithmsCodec) sampleWritten(dsm map[string]any) { c.at.sample(dsm, []any{"sample"}) }
+
+// --- list of names between slashes ------------------------------------------
+
+// slashListCodec is a list of names that DSM keeps as one string, each name
+// between slashes: "/*.tmp/Thumbs.db/". DSM ignores an empty string, so a
+// list cannot be emptied that way.
+type slashListCodec struct{ at keyPath }
+
+func (c slashListCodec) kind() kind              { return kindStringList }
+func (c slashListCodec) keys() []string          { return []string{c.at.String()} }
+func (c slashListCodec) allowed() []string       { return nil }
+func (c slashListCodec) bounds() (lo, hi *int64) { return nil, nil }
+
+func (c slashListCodec) decode(dsm map[string]any) (attr.Value, error) {
+	raw, ok := c.at.get(dsm)
+	if !ok || raw == nil {
+		return types.ListNull(types.StringType), nil
+	}
+	s, ok := raw.(string)
+	if !ok {
+		return nil, fmt.Errorf("%s: %v (%T) is not text", c.at, raw, raw)
+	}
+	elems := []attr.Value{}
+	for _, name := range strings.Split(strings.Trim(s, "/"), "/") {
+		if name != "" {
+			elems = append(elems, types.StringValue(name))
+		}
+	}
+	return types.ListValueMust(types.StringType, elems), nil
+}
+
+func (c slashListCodec) encode(v attr.Value, params, current map[string]any) error {
+	l, ok := v.(types.List)
+	if !ok {
+		return fmt.Errorf("%s: %T is not a list", c.at, v)
+	}
+	var b strings.Builder
+	for i, e := range l.Elements() {
+		s, ok := e.(types.String)
+		if !ok || s.IsNull() || s.IsUnknown() || s.ValueString() == "" || strings.Contains(s.ValueString(), "/") {
+			return fmt.Errorf("%s[%d]: each pattern must be text without a slash", c.at, i)
+		}
+		b.WriteString("/" + s.ValueString())
+	}
+	if b.Len() == 0 {
+		return fmt.Errorf("%s: DSM keeps the patterns it has when given none; to stop using them, turn them off", c.at)
+	}
+	c.at.set(params, current, b.String()+"/")
+	return nil
+}
+
+func (c slashListCodec) sample(dsm map[string]any) { c.at.sample(dsm, "/sample/") }
+
+// --- a value sent with another ----------------------------------------------
+
+// withCodec is a codec whose writes also carry another key, as DSM has it
+// when configuration does not set it: DSM resets some keys when a related
+// one is written without them.
+type withCodec struct {
+	codec
+	carry keyPath
+}
+
+func (c withCodec) encode(v attr.Value, params, current map[string]any) error {
+	if err := c.codec.encode(v, params, current); err != nil {
+		return err
+	}
+	if _, set := c.carry.get(params); !set {
+		if have, ok := c.carry.get(current); ok {
+			c.carry.set(params, current, have)
+		}
+	}
+	return nil
 }

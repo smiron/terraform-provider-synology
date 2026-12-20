@@ -17,6 +17,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/listplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/setplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
@@ -45,6 +46,10 @@ type page struct {
 	readMethod  string
 	writeMethod string
 	fields      []field
+	// carry names DSM keys every write must hold, sent as DSM has them
+	// when configuration does not set them: DSM refuses a write of some
+	// pages without them.
+	carry []string
 }
 
 // field is one attribute of a page.
@@ -186,6 +191,12 @@ func (r *pageResource) Schema(
 				MarkdownDescription: desc, Optional: true, Computed: true,
 				ElementType:   types.StringType,
 				PlanModifiers: []planmodifier.List{listplanmodifier.UseStateForUnknown()},
+			}
+		case kindStringSet:
+			attrs[f.name] = schema.SetAttribute{
+				MarkdownDescription: desc, Optional: true, Computed: true,
+				ElementType:   types.StringType,
+				PlanModifiers: []planmodifier.Set{setplanmodifier.UseStateForUnknown()},
 			}
 		}
 	}
@@ -337,6 +348,13 @@ func (r *pageResource) apply(ctx context.Context, plan, config values) (values, 
 
 	after := current
 	if len(differing) > 0 {
+		for _, k := range r.page.carry {
+			if _, set := params[k]; !set {
+				if have, ok := current[k]; ok {
+					params[k] = have
+				}
+			}
+		}
 		if err := lockout.Settings(r.options, r.page.api, current, params); err != nil {
 			diags.AddError("Refused: the change would lock the provider out", err.Error())
 			return nil, diags
@@ -419,6 +437,8 @@ func nullOf(k kind) attr.Value {
 		return types.Int64Null()
 	case kindStringList:
 		return types.ListNull(types.StringType)
+	case kindStringSet:
+		return types.SetNull(types.StringType)
 	}
 	return types.StringNull()
 }

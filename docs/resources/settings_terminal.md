@@ -36,7 +36,10 @@ resource "synology_settings_terminal" "this" {
 ### Optional
 
 - `console_port_disabled` (Boolean) Prohibit the use of console port. (DSM: `forbid_console`)
+- `ssh_ciphers` (Set of String) The SSH ciphers in use, such as `aes256-gcm@openssh.com`. Each must be one DSM supports; at least one is needed. (DSM: `ssh_cipher`)
 - `ssh_enabled` (Boolean) Enable SSH service. (DSM: `enable_ssh`)
+- `ssh_kex_algorithms` (Set of String) The SSH key exchange algorithms in use, such as `curve25519-sha256`. (DSM: `ssh_kex`)
+- `ssh_macs` (Set of String) The SSH message authentication codes in use, such as `hmac-sha2-256-etm@openssh.com`. (DSM: `ssh_mac`)
 - `ssh_port` (Number) Port of the SSH service. (DSM: `ssh_port`)
 - `telnet_enabled` (Boolean) Enable Telnet service. (DSM: `enable_telnet`)
 

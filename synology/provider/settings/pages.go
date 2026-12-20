@@ -24,6 +24,8 @@ var pages = []page{
 		name:  "smb",
 		where: "Control Panel > File Services > SMB",
 		api:   "SYNO.Core.FileServ.SMB", version: 3,
+		// DSM refuses a write without it (error 2001).
+		carry: []string{"enable_samba"},
 		fields: []field{
 			{"enabled", "Enable SMB service.", flagOf("enable_samba")},
 			{"workgroup", "Workgroup.", textOf("workgroup")},
@@ -82,6 +84,53 @@ var pages = []page{
 			},
 			{"dfs", "Enable the DFS aggregation portal.", flagOf("enable_msdfs")},
 			{"wins_server", "WINS server.", textOf("wins")},
+			{
+				"smb3_directory_leasing",
+				"Enable SMB3 directory leasing. Its scope is sent with it, since DSM otherwise resets it.",
+				withCodec{flagOf("enable_smb3_directory_leasing"), at("smb3_directory_leasing_scope")},
+			},
+			{
+				"smb3_directory_leasing_scope",
+				"Where SMB3 directory leasing applies: `home_only` or `all`.",
+				enumCodec{at("smb3_directory_leasing_scope"), []choice{{"home_only", "home_only"}, {"all", "all"}}},
+			},
+			{"veto_files_enabled", "Hide and block the files that match veto_files.", flagOf("enable_vetofile")},
+			{
+				"veto_files",
+				"Patterns of the files to veto, such as `*.tmp` or `Thumbs.db`. DSM keeps the patterns it has " +
+					"when given none: to stop vetoing files, set veto_files_enabled to false.",
+				slashListCodec{at("vetofile")},
+			},
+			{
+				"delete_veto_files",
+				"Allow deleting a folder that holds vetoed files, deleting them with it. Needs veto_files_enabled.",
+				flagOf("enable_delete_vetofiles"),
+			},
+			{
+				"mac_character_mapping",
+				"Map characters macOS allows and Windows does not, so that macOS clients can use such file names.",
+				flagOf("enable_syno_catia"),
+			},
+			{"mac_fruit_locking", "Enable file locking for macOS clients (vfs_fruit).", flagOf("enable_fruit_locking")},
+			{"async_read", "Enable asynchronous read. SMB3 Multichannel needs it.", flagOf("enable_aio_read")},
+			{"strict_sync", "Write data to disk at each client's request (strict sync).", flagOf("enable_strict_sync")},
+			{
+				"strict_allocate_disabled",
+				"Do not reserve disk space for a file when a client writes it.",
+				flagOf("disable_strict_allocate"),
+			},
+			{"directory_sort", "Sort directory listings.", flagOf("enable_dirsort")},
+			{"wildcard_search", "Enable wildcard search.", flagOf("syno_wildcard_search")},
+			{"change_notify", "Notify clients of changes to files.", flagOf("enable_synotify")},
+			{"debug_log", "Enable debug logging.", flagOf("enable_enhance_log")},
+			{"performance_chart", "Collect SMB performance data for Resource Monitor.", flagOf("enable_perf_chart")},
+			{
+				"reset_on_zero_vc",
+				"Close a client's other connections when it connects again (reset on zero VC).",
+				flagOf("enable_reset_on_zero_vc"),
+			},
+			{"previous_versions_disabled", "Hide Previous Versions from Windows clients.", flagOf("disable_shadow_copy")},
+			{"apply_default_umask", "Apply the default UNIX permission mask.", flagOf("enable_mask")},
 		},
 	},
 	{
@@ -497,6 +546,22 @@ var pages = []page{
 				"console_port_disabled",
 				"Prohibit the use of console port.",
 				flagOf("forbid_console"),
+			},
+			{
+				"ssh_ciphers",
+				"The SSH ciphers in use, such as `aes256-gcm@openssh.com`. Each must be one DSM supports; at least " +
+					"one is needed.",
+				algorithmsCodec{at("ssh_cipher")},
+			},
+			{
+				"ssh_kex_algorithms",
+				"The SSH key exchange algorithms in use, such as `curve25519-sha256`.",
+				algorithmsCodec{at("ssh_kex")},
+			},
+			{
+				"ssh_macs",
+				"The SSH message authentication codes in use, such as `hmac-sha2-256-etm@openssh.com`.",
+				algorithmsCodec{at("ssh_mac")},
 			},
 		},
 	},
