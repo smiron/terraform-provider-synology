@@ -36,6 +36,9 @@ func Resources() []func() resource.Resource {
 		NewApplicationPrivilegesResource,
 		NewSpeedLimitResource,
 		NewSpeedLimitServiceResource,
+		NewDoSProtectionResource,
+		NewAutoBlockEntryResource,
+		NewSecurityAdvisorAlertResource,
 	}
 }
 
