@@ -122,7 +122,8 @@ func (f *IsoResource) write(
 		)
 		return diags
 	}
-	sum := md5.Sum(image) // #nosec G401 -- matches the MD5 File Station reports; not used for security.
+	// #nosec G401 -- matches the MD5 File Station reports; not used for security.
+	sum := md5.Sum(image)
 	data.MD5 = types.StringValue(hex.EncodeToString(sum[:]))
 	data.Size = types.Int64Value(int64(len(image)))
 
