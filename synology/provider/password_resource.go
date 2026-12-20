@@ -97,6 +97,7 @@ func (a *PasswordResource) Schema(
 			"password": schema.StringAttribute{
 				MarkdownDescription: "Password data.",
 				Required:            true,
+				Sensitive:           true,
 			},
 			"result": schema.StringAttribute{
 				MarkdownDescription: "The result of the API call.",
