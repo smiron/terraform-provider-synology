@@ -222,9 +222,9 @@ func (r *RsyncAccountResource) user(ctx context.Context, name string) (userInfo,
 	return (&UserResource{client: r.client}).get(webapi.Repeatable(ctx), name)
 }
 
-// replaced reports a user deleted and created again under the same name
+// rsyncAccountReplaced reports a user deleted and created again under the same name
 // since the state was written: its account is not the one in state.
-func replaced(
+func rsyncAccountReplaced(
 	diags *diag.Diagnostics,
 	state RsyncAccountResourceModel,
 	u userInfo,
@@ -397,7 +397,7 @@ func (r *RsyncAccountResource) Read(
 		resp.Diagnostics.AddError("Failed to read user", err.Error())
 		return
 	}
-	if replaced(&resp.Diagnostics, state, u, userFound) {
+	if rsyncAccountReplaced(&resp.Diagnostics, state, u, userFound) {
 		return
 	}
 	state.Description = types.StringValue(a.Description)
@@ -437,7 +437,7 @@ func (r *RsyncAccountResource) Update(
 		resp.Diagnostics.AddError("Failed to read user", err.Error())
 		return
 	}
-	if replaced(&resp.Diagnostics, state, u, userFound) {
+	if rsyncAccountReplaced(&resp.Diagnostics, state, u, userFound) {
 		return
 	}
 	if send {
@@ -499,7 +499,7 @@ func (r *RsyncAccountResource) Delete(
 		resp.Diagnostics.AddError("Failed to read user", err.Error())
 		return
 	}
-	if replaced(&resp.Diagnostics, state, u, userFound) {
+	if rsyncAccountReplaced(&resp.Diagnostics, state, u, userFound) {
 		return
 	}
 	err = webapi.Write(func() error {
