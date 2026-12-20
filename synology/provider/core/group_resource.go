@@ -9,6 +9,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
@@ -31,6 +32,8 @@ type GroupResourceModel struct {
 	Name        types.String `tfsdk:"name"`
 	GID         types.Int64  `tfsdk:"gid"`
 	Description types.String `tfsdk:"description"`
+	// DeletionProtection lives only in state.
+	DeletionProtection types.Bool `tfsdk:"deletion_protection"`
 }
 
 // groupInfo is a group as SYNO.Core.Group returns it.
@@ -73,6 +76,8 @@ func (r *GroupResource) Schema(
 		MarkdownDescription: `A local group (Control Panel > User & Group).
 
 Membership is managed from the user's side, with the ` + "`groups`" + ` argument of ` + "`synology_core_user`" + `.
+
+**The resource refuses to be destroyed while ` + "`deletion_protection`" + ` is ` + "`true`" + `, which is the default.** Destroying a group removes the permissions it grants on shared folders and applications from all its members. Set it to ` + "`false`" + ` and apply before destroying. To stop managing a group without deleting it, use ` + "`terraform state rm`" + ` or a ` + "`removed`" + ` block.
 `,
 
 		Attributes: map[string]schema.Attribute{
@@ -101,6 +106,14 @@ Membership is managed from the user's side, with the ` + "`groups`" + ` argument
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.UseStateForUnknown(),
 				},
+			},
+			"deletion_protection": schema.BoolAttribute{
+				MarkdownDescription: "Refuse to destroy the group. Defaults to `true`. Destroying a group takes away the " +
+					"permissions it grants its members, so this must be set to `false`, and applied, before a destroy " +
+					"is allowed.",
+				Optional: true,
+				Computed: true,
+				Default:  booldefault.StaticBool(true),
 			},
 		},
 	}
@@ -303,6 +316,11 @@ func (r *GroupResource) Read(
 	state.Name = types.StringValue(info.Name)
 	state.GID = types.Int64Value(info.GID)
 	state.Description = types.StringValue(info.Description)
+	// An import leaves this unset. It lives only in state, so it takes the
+	// default, which is what configuration has unless it says otherwise.
+	if state.DeletionProtection.IsNull() {
+		state.DeletionProtection = types.BoolValue(true)
+	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
@@ -345,6 +363,14 @@ func (r *GroupResource) Update(
 	if unmanaged["description"] {
 		description = current.Description
 	}
+	if name == current.Name && description == current.Description {
+		// Nothing DSM holds changes: deletion_protection lives only in
+		// state, and DSM may already have what the plan asks for.
+		s := plan.settle(current, unmanaged)
+		s.warn(&resp.Diagnostics, fmt.Sprintf("group %q", name))
+		resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+		return
+	}
 	info, wrote, err := r.write(ctx, "set", webapi.Params{
 		"name":        original,
 		"new_name":    name,
@@ -375,6 +401,19 @@ func (r *GroupResource) Delete(
 	var state GroupResourceModel
 	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
 	if resp.Diagnostics.HasError() {
+		return
+	}
+	if state.DeletionProtection.ValueBool() {
+		resp.Diagnostics.AddError(
+			"Group is protected from deletion",
+			fmt.Sprintf(
+				"Destroying %q would delete the group and take away the permissions it grants its members. "+
+					"If that is intended, set deletion_protection = false, apply, and destroy again. To stop "+
+					"managing it and keep the group, remove it from state instead (terraform state rm, or a "+
+					"removed block).",
+				state.ID.ValueString(),
+			),
+		)
 		return
 	}
 

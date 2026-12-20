@@ -20,8 +20,9 @@ func TestAccFolderResource_basic(t *testing.T) {
 			"folder path is set",
 			`
 			resource "synology_filestation_folder" "default" {
-				path = "/docker/foo/bar"
-				create_parents = true
+				path                = "/docker/foo/bar"
+				create_parents      = true
+				deletion_protection = false
 			}`,
 		},
 	}

@@ -4,6 +4,7 @@ subcategory: "Core"
 description: |-
   A local group (Control Panel > User & Group).
   Membership is managed from the user's side, with the groups argument of synology_core_user.
+  The resource refuses to be destroyed while deletion_protection is true, which is the default. Destroying a group removes the permissions it grants on shared folders and applications from all its members. Set it to false and apply before destroying. To stop managing a group without deleting it, use terraform state rm or a removed block.
 ---
 
 # Core: Group (Resource)
@@ -11,6 +12,8 @@ description: |-
 A local group (Control Panel > User & Group).
 
 Membership is managed from the user's side, with the `groups` argument of `synology_core_user`.
+
+**The resource refuses to be destroyed while `deletion_protection` is `true`, which is the default.** Destroying a group removes the permissions it grants on shared folders and applications from all its members. Set it to `false` and apply before destroying. To stop managing a group without deleting it, use `terraform state rm` or a `removed` block.
 
 ## Example Usage
 
@@ -30,6 +33,7 @@ resource "synology_core_group" "family" {
 
 ### Optional
 
+- `deletion_protection` (Boolean) Refuse to destroy the group. Defaults to `true`. Destroying a group takes away the permissions it grants its members, so this must be set to `false`, and applied, before a destroy is allowed.
 - `description` (String) The group's description. Left out, the group keeps the one it has.
 
 ### Read-Only

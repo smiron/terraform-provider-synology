@@ -40,7 +40,8 @@ func TestAccPackageResource_basic(t *testing.T) {
 			"texteditor",
 			`
 			resource "synology_core_package" "texteditor" {
-				name = "TextEditor"
+				name                = "TextEditor"
+				deletion_protection = false
 			}`,
 		},
 	}
@@ -79,8 +80,9 @@ func TestAccPackageResource_url(t *testing.T) {
 			"package url is set",
 			`
 			resource "synology_core_package" "noble" {
-				name = "vault"
-				url = "https://synology-community.github.io/spksrc/packages/vault_1.17.2_linux_amd64.spk"
+				name                = "vault"
+				url                 = "https://synology-community.github.io/spksrc/packages/vault_1.17.2_linux_amd64.spk"
+				deletion_protection = false
 			}`,
 		},
 	}
@@ -129,8 +131,9 @@ func TestAccPackageResource_url(t *testing.T) {
 func packageConfig(run bool) string {
 	return fmt.Sprintf(`
 	resource "synology_core_package" "texteditor" {
-		name = "TextEditor"
-		run  = %t
+		name                = "TextEditor"
+		run                 = %t
+		deletion_protection = false
 	}`, run)
 }
 

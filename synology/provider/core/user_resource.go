@@ -13,6 +13,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
@@ -77,6 +78,7 @@ type UserResourceModel struct {
 	Groups               types.Set    `tfsdk:"groups"`
 	PasswordWO           types.String `tfsdk:"password_wo"`
 	PasswordWOVersion    types.Int64  `tfsdk:"password_wo_version"`
+	DeletionProtection   types.Bool   `tfsdk:"deletion_protection"`
 }
 
 // userInfo is a user as SYNO.Core.User returns it.
@@ -125,6 +127,8 @@ func (r *UserResource) Schema(
 An argument that is left out is not managed: the user keeps the value it has. That includes ` + "`groups`" + `: leave it out to manage membership elsewhere.
 
 The password is write-only: it is sent to DSM and never stored in state, so it needs Terraform 1.11 or later. It is required to create a user and is not needed to import one.
+
+**The resource refuses to be destroyed while ` + "`deletion_protection`" + ` is ` + "`true`" + `, which is the default.** Destroying a user deletes the account, and with it the user's home folder when the user home service is on. Set it to ` + "`false`" + ` and apply before destroying. To stop managing a user without deleting it, use ` + "`terraform state rm`" + ` or a ` + "`removed`" + ` block.
 `,
 
 		Attributes: map[string]schema.Attribute{
@@ -224,6 +228,13 @@ The password is write-only: it is sent to DSM and never stored in state, so it n
 			"password_wo_version": schema.Int64Attribute{
 				MarkdownDescription: "Change this number to send `password_wo` to DSM again, to change the password.",
 				Optional:            true,
+			},
+			"deletion_protection": schema.BoolAttribute{
+				MarkdownDescription: "Refuse to destroy the user. Defaults to `true`. Destroying a user deletes the " +
+					"account and its home folder, so this must be set to `false`, and applied, before a destroy is allowed.",
+				Optional: true,
+				Computed: true,
+				Default:  booldefault.StaticBool(true),
 			},
 		},
 	}
@@ -721,6 +732,11 @@ func (r *UserResource) Read(
 	}
 
 	state.apply(info, groups)
+	// An import leaves this unset. It lives only in state, so it takes the
+	// default, which is what configuration has unless it says otherwise.
+	if state.DeletionProtection.IsNull() {
+		state.DeletionProtection = types.BoolValue(true)
+	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
@@ -828,6 +844,18 @@ func (r *UserResource) Delete(
 	var state UserResourceModel
 	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
 	if resp.Diagnostics.HasError() {
+		return
+	}
+	if state.DeletionProtection.ValueBool() {
+		resp.Diagnostics.AddError(
+			"User is protected from deletion",
+			fmt.Sprintf(
+				"Destroying %q would delete the account and its home folder. If that is intended, set "+
+					"deletion_protection = false, apply, and destroy again. To stop managing it and keep the "+
+					"account, remove it from state instead (terraform state rm, or a removed block).",
+				state.ID.ValueString(),
+			),
+		)
 		return
 	}
 

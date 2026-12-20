@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	r "github.com/hashicorp/terraform-plugin-testing/helper/resource"
@@ -20,6 +21,11 @@ import (
 const userAddr = "synology_core_user.ana"
 
 func userConfig(s *webapitest.Server, body string) string {
+	// Protection is tested on its own: elsewhere it would stop each test
+	// from destroying what it created.
+	if !strings.Contains(body, "deletion_protection") {
+		body += "\n  deletion_protection = false"
+	}
 	return s.ProviderConfig() + fmt.Sprintf(`
 resource "synology_core_user" "ana" {
   %s
@@ -180,10 +186,12 @@ func TestUser_ImportNeedsNoPasswordAndShowsNoChange(t *testing.T) {
 		"expired": "2030/1/5", "passwd_never_expire": true,
 	}, "administrators")
 	// Groups are left out: membership stays as it is. The date is spelled
-	// differently from how DSM returns it.
+	// differently from how DSM returns it. An imported user is protected
+	// from deletion, as the default has it.
 	config := userConfig(s, `
-		name    = "ana"
-		expired = "2030-01-05"
+		name                = "ana"
+		expired             = "2030-01-05"
+		deletion_protection = true
 	`)
 
 	r.UnitTest(t, r.TestCase{

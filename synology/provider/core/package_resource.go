@@ -33,6 +33,8 @@ type PackageResourceModel struct {
 	VolumePath types.String `tfsdk:"volume_path"`
 
 	Run types.Bool `tfsdk:"run"`
+	// DeletionProtection lives only in state.
+	DeletionProtection types.Bool `tfsdk:"deletion_protection"`
 }
 
 var _ resource.Resource = &PackageResource{}
@@ -226,6 +228,12 @@ func (p *PackageResource) Read(
 	}
 	data.Version = types.StringValue(version)
 
+	// An import leaves this unset. It lives only in state, so it takes the
+	// default, which is what configuration has unless it says otherwise.
+	if data.DeletionProtection.IsNull() {
+		data.DeletionProtection = types.BoolValue(true)
+	}
+
 	if data.URL.IsNull() || data.URL.IsUnknown() {
 		if pkgInfo.Link != "" {
 			data.URL = types.StringValue(pkgInfo.Link)
@@ -251,6 +259,18 @@ func (p *PackageResource) Delete(
 	}
 
 	packageName := data.Name.ValueString()
+	if data.DeletionProtection.ValueBool() {
+		resp.Diagnostics.AddError(
+			"Package is protected from deletion",
+			fmt.Sprintf(
+				"Destroying or replacing %q would uninstall it, which can remove the data it owns. If that is "+
+					"intended, set deletion_protection = false, apply, and try again. To stop managing it and keep "+
+					"it installed, remove it from state instead (terraform state rm, or a removed block).",
+				packageName,
+			),
+		)
+		return
+	}
 	_, err := p.client.PackageUninstall(ctx, core.PackageUninstallRequest{
 		ID: packageName,
 	})
@@ -287,6 +307,8 @@ func (p *PackageResource) Schema(
 		MarkdownDescription: `Manages packages on a Synology NAS using the Package Center API.
 
 Install, configure, and manage Synology packages with optional wizard configuration for initial setup.
+
+**The resource refuses to be destroyed while ` + "`deletion_protection`" + ` is ` + "`true`" + `, which is the default.** Destroying a package uninstalls it, which can remove the data it owns, and so does any change that replaces it, such as a new ` + "`version`" + `. Set it to ` + "`false`" + ` and apply before destroying or replacing the package. To stop managing a package without uninstalling it, use ` + "`terraform state rm`" + ` or a ` + "`removed`" + ` block.
 
 ## Example Usage
 
@@ -404,6 +426,14 @@ resource "synology_core_package" "docker" {
 					"or stops the package in place via `SYNO.Core.Package.Control`; it does not " +
 					"reinstall it. This is the only attribute on this resource that can be updated " +
 					"without replacement.",
+				Optional: true,
+				Computed: true,
+				Default:  booldefault.StaticBool(true),
+			},
+			"deletion_protection": schema.BoolAttribute{
+				MarkdownDescription: "Refuse to destroy or replace the package. Defaults to `true`. Both uninstall the " +
+					"package, which can remove the data it owns, so this must be set to `false`, and applied, before " +
+					"either is allowed.",
 				Optional: true,
 				Computed: true,
 				Default:  booldefault.StaticBool(true),

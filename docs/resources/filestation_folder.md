@@ -2,12 +2,15 @@
 page_title: "Filestation: synology_filestation_folder"
 subcategory: "Filestation"
 description: |-
-  A file on the Synology NAS Folderstation.
+  A folder in File Station.
+  The resource refuses to be destroyed while deletion_protection is true, which is the default. Destroying a folder deletes it and everything in it, and so does a change of path, which replaces it. Set it to false and apply before destroying or replacing the folder. To stop managing a folder without deleting it, use terraform state rm or a removed block.
 ---
 
 # Filestation: Folder (Resource)
 
-A file on the Synology NAS Folderstation.
+A folder in File Station.
+
+**The resource refuses to be destroyed while `deletion_protection` is `true`, which is the default.** Destroying a folder deletes it and everything in it, and so does a change of `path`, which replaces it. Set it to `false` and apply before destroying or replacing the folder. To stop managing a folder without deleting it, use `terraform state rm` or a `removed` block.
 
 
 
@@ -16,11 +19,12 @@ A file on the Synology NAS Folderstation.
 
 ### Required
 
-- `path` (String) A destination folder path starting with a shared folder to which files can be uploaded.
+- `path` (String) A destination folder path starting with a shared folder to which files can be uploaded. Changing it replaces the folder.
 
 ### Optional
 
 - `create_parents` (Boolean) If true, create parent directories if they do not exist.
+- `deletion_protection` (Boolean) Refuse to destroy or replace the folder. Defaults to `true`. Both delete the folder and everything in it, so this must be set to `false`, and applied, before either is allowed.
 
 ### Read-Only
 
