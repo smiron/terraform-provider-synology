@@ -58,7 +58,8 @@ func New(t testing.TB) *Server {
 	t.Helper()
 	for _, name := range []string{
 		"SYNOLOGY_HOST", "SYNOLOGY_USER", "SYNOLOGY_PASSWORD", "SYNOLOGY_OTP_SECRET",
-		"SYNOLOGY_SKIP_CERT_CHECK", "SYNOLOGY_SESSION_CACHE", "SYNOLOGY_SESSION_CACHE_PATH",
+		"SYNOLOGY_SKIP_CERT_CHECK", "SYNOLOGY_CA_FILE", "SYNOLOGY_TLS_SPKI_SHA256",
+		"SYNOLOGY_SESSION_CACHE", "SYNOLOGY_SESSION_CACHE_PATH",
 	} {
 		t.Setenv(name, "")
 	}
@@ -74,15 +75,22 @@ func New(t testing.TB) *Server {
 }
 
 // ProviderConfig is a provider block that points the provider at the server.
+// It turns certificate checks off: the server's certificate is self-signed.
 func (s *Server) ProviderConfig() string {
+	return s.ProviderBlock("skip_cert_check = true")
+}
+
+// ProviderBlock is a provider block that points the provider at the server,
+// with the given arguments added.
+func (s *Server) ProviderBlock(arguments string) string {
 	return fmt.Sprintf(`
 provider "synology" {
-  host            = %q
-  user            = "terraform"
-  password        = "not-a-real-password"
-  skip_cert_check = true
+  host     = %q
+  user     = "terraform"
+  password = "not-a-real-password"
+  %s
 }
-`, s.URL)
+`, s.URL, arguments)
 }
 
 func key(api, method string) string { return api + " " + method }

@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"regexp"
@@ -40,6 +41,8 @@ const (
 	SYNOLOGY_PASSWORD_ENV_VAR        = "SYNOLOGY_PASSWORD"
 	SYNOLOGY_OTP_SECRET_ENV_VAR      = "SYNOLOGY_OTP_SECRET"
 	SYNOLOGY_SKIP_CERT_CHECK_ENV_VAR = "SYNOLOGY_SKIP_CERT_CHECK"
+	SYNOLOGY_CA_FILE_ENV_VAR         = "SYNOLOGY_CA_FILE"
+	SYNOLOGY_TLS_SPKI_SHA256_ENV_VAR = "SYNOLOGY_TLS_SPKI_SHA256"    // comma-separated
 	SYNOLOGY_SESSION_CACHE_MODE      = "SYNOLOGY_SESSION_CACHE"      // auto | keyring | file | memory | off
 	SYNOLOGY_SESSION_CACHE_PATH      = "SYNOLOGY_SESSION_CACHE_PATH" // when mode=file
 )
@@ -63,6 +66,8 @@ type SynologyProviderModel struct {
 	Password      types.String `tfsdk:"password"`
 	OtpSecret     types.String `tfsdk:"otp_secret"`
 	SkipCertCheck types.Bool   `tfsdk:"skip_cert_check"`
+	CAFile        types.String `tfsdk:"ca_file"`
+	TLSSpkiSHA256 types.Set    `tfsdk:"tls_spki_sha256"`
 	SessionCache  types.Object `tfsdk:"session_cache"`
 }
 
@@ -149,9 +154,27 @@ func (p *SynologyProvider) Schema(
 				},
 			},
 			"skip_cert_check": schema.BoolAttribute{
-				MarkdownDescription: "Whether to skip SSL certificate checks. Can be specified with the `SYNOLOGY_SKIP_CERT_CHECK` " +
+				MarkdownDescription: "Turn off every check of DSM's certificate. Defaults to `false`: the certificate must " +
+					"chain to the system's roots, or to `ca_file`, and name the host, or else match `tls_spki_sha256`. " +
+					"In version 0.7.0-beta.1 and earlier the default was `true`. Can be specified with the `SYNOLOGY_SKIP_CERT_CHECK` " +
 					"environment variable.",
 				Optional: true,
+			},
+			"ca_file": schema.StringAttribute{
+				MarkdownDescription: "Path of a PEM file whose certificates are trusted for DSM's certificate, in place of " +
+					"the system's roots: for example the certificate authority DSM created for its self-signed " +
+					"certificate. The certificate must still name the host in `host`. Can be specified with the " +
+					"`SYNOLOGY_CA_FILE` environment variable.",
+				Optional: true,
+			},
+			"tls_spki_sha256": schema.SetAttribute{
+				MarkdownDescription: "Base64-encoded SHA-256 hashes of the public key (SubjectPublicKeyInfo) of DSM's " +
+					"certificate. DSM is accepted only when its certificate's public key matches one. Without `ca_file` " +
+					"a match replaces the chain and name checks, which suits DSM's self-signed certificate; with " +
+					"`ca_file` both apply. Before DSM's certificate is replaced, add the new hash next to the old one. " +
+					"Can be specified with the `SYNOLOGY_TLS_SPKI_SHA256` environment variable, as a comma-separated list.",
+				ElementType: types.StringType,
+				Optional:    true,
 			},
 			"session_cache": schema.SingleNestedAttribute{
 				MarkdownDescription: "Session cache configuration. Supports caching Synology DSM sessions to reduce login frequency.",
@@ -196,8 +219,21 @@ func (p *SynologyProvider) Configure(
 	skipCertificateCheck := getBoolWithEnvFallback(
 		data.SkipCertCheck,
 		SYNOLOGY_SKIP_CERT_CHECK_ENV_VAR,
-		true,
+		false,
 	)
+	tlsOptions := tlsSettings{
+		skipVerify: skipCertificateCheck,
+		caFile:     getStringWithEnvFallback(data.CAFile, SYNOLOGY_CA_FILE_ENV_VAR),
+	}
+	if !data.TLSSpkiSHA256.IsNull() && !data.TLSSpkiSHA256.IsUnknown() {
+		resp.Diagnostics.Append(data.TLSSpkiSHA256.ElementsAs(ctx, &tlsOptions.pins, false)...)
+	} else {
+		tlsOptions.pins = splitPins(os.Getenv(SYNOLOGY_TLS_SPKI_SHA256_ENV_VAR))
+	}
+	tlsConfig, err := tlsOptions.config()
+	if err != nil {
+		resp.Diagnostics.AddError("Invalid TLS configuration", err.Error())
+	}
 
 	// Validate OTP secret only if it's provided
 	if otpSecret != "" {
@@ -265,6 +301,15 @@ func (p *SynologyProvider) Configure(
 	// The client's default policy sends any request again after a lost
 	// connection, which could carry out a write twice.
 	cli.Client().CheckRetry = webapi.RetryPolicy
+	transport, ok := cli.Client().HTTPClient.Transport.(*http.Transport)
+	if !ok {
+		resp.Diagnostics.AddError(
+			"internal error",
+			fmt.Sprintf("unexpected HTTP transport %T: cannot set up TLS", cli.Client().HTTPClient.Transport),
+		)
+		return
+	}
+	transport.TLSClientConfig = tlsConfig
 
 	// Signing in, and checking that a cached session is still valid, are
 	// safe to repeat.
@@ -353,7 +398,7 @@ func (p *SynologyProvider) Configure(
 		resp.Diagnostics.Append(
 			diag.NewErrorDiagnostic(
 				"login to Synology station failed",
-				fmt.Sprintf("Unable to login to Synology station, got error: %s", err),
+				fmt.Sprintf("Unable to login to Synology station, got error: %s%s", err, certificateHint(err)),
 			),
 		)
 		return
@@ -444,6 +489,30 @@ func (p *SynologyProvider) ValidateConfig(
 			)
 			return
 		}
+	}
+
+	if !data.TLSSpkiSHA256.IsNull() && !data.TLSSpkiSHA256.IsUnknown() {
+		var pins []types.String
+		resp.Diagnostics.Append(data.TLSSpkiSHA256.ElementsAs(ctx, &pins, false)...)
+		for _, pin := range pins {
+			if pin.IsNull() || pin.IsUnknown() {
+				continue
+			}
+			if _, err := decodePin(pin.ValueString()); err != nil {
+				resp.Diagnostics.AddAttributeError(
+					path.Root("tls_spki_sha256"), "Invalid TLS configuration", err.Error(),
+				)
+			}
+		}
+	}
+	if data.SkipCertCheck.ValueBool() &&
+		(!data.CAFile.IsNull() || !data.TLSSpkiSHA256.IsNull()) {
+		resp.Diagnostics.AddAttributeError(
+			path.Root("skip_cert_check"),
+			"Invalid TLS configuration",
+			"skip_cert_check turns certificate checks off, so it cannot be combined with ca_file or "+
+				"tls_spki_sha256: set skip_cert_check = false",
+		)
 	}
 
 	// Validate OTP secret only if provided

@@ -42,7 +42,7 @@ export SYNOLOGY_HOST="https://nas.example.com:5001"
 export SYNOLOGY_USER="admin"
 export SYNOLOGY_PASSWORD="your-password"
 export SYNOLOGY_OTP_SECRET="YOUR_BASE32_TOTP_SECRET" # (optional)
-export SYNOLOGY_SKIP_CERT_CHECK="true" # (optional)
+export SYNOLOGY_TLS_SPKI_SHA256="0dUd2fH1ZsYnWZq9tiW6mfY4FpMldrlbbf6LHXwmbJQ=" # (optional, comma-separated)
 export SYNOLOGY_SESSION_CACHE="file" # (optional)
 terraform plan
 ```
@@ -74,18 +74,35 @@ provider "synology" {
 }
 ```
 
-## SSL Certificate Verification
+## Certificate Verification
 
-By default, the provider skips SSL certificate verification (useful for self-signed certificates). To enable verification:
+The provider checks DSM's certificate. By default it must chain to the system's roots and name the host in `host`, as a certificate from a public authority such as Let's Encrypt does. **In version 0.7.0-beta.1 and earlier the provider did not check by default:** a configuration that relied on that now fails to sign in, and needs one of the settings below.
+
+DSM's own self-signed certificate passes neither check. There are two ways to trust it without turning checks off.
+
+**Pin its public key** with `tls_spki_sha256`. Only a certificate with that key is accepted, whatever name `host` uses:
 
 ```hcl
 provider "synology" {
-  host            = "https://nas.example.com:5001"
-  user            = "admin"
-  password        = "your-password"
-  skip_cert_check = false
+  host            = "https://192.168.1.10:5001"
+  tls_spki_sha256 = ["0dUd2fH1ZsYnWZq9tiW6mfY4FpMldrlbbf6LHXwmbJQ="]
 }
 ```
+
+Compute the hash from DSM's certificate:
+
+```sh
+openssl s_client -connect 192.168.1.10:5001 </dev/null 2>/dev/null \
+  | openssl x509 -pubkey -noout \
+  | openssl pkey -pubin -outform der \
+  | openssl dgst -sha256 -binary | openssl base64
+```
+
+That command reads whatever the network delivers, so check the result against the certificate in DSM before trusting it: export it (Control Panel > Security > Certificate) and run the last three commands on its `cert.pem`. When the sign-in fails because no pin matches, the error gives the hash it found, for the same check. Before DSM's certificate is replaced or renewed with a new key, add the new hash next to the old one, and remove the old one after.
+
+**Trust its certificate authority** with `ca_file`, a PEM file that replaces the system's roots. The certificate must still name the host, so `host` must use a name the certificate holds. With both `ca_file` and `tls_spki_sha256`, both checks apply.
+
+`skip_cert_check = true` turns every check off. Anyone who can intercept the connection can then read the password and change DSM, so use it only on a network you trust completely, or in tests.
 
 ## Supported Resources
 
