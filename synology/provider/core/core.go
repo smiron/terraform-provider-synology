@@ -72,5 +72,9 @@ func DataSources() []func() datasource.DataSource {
 		NewStorageVolumesDataSource,
 		NewStoragePoolsDataSource,
 		NewStorageDisksDataSource,
+		NewSystemInfoDataSource,
+		NewSystemServicesDataSource,
+		NewNetworkInterfacesDataSource,
+		NewNetworkBondsDataSource,
 	}
 }
