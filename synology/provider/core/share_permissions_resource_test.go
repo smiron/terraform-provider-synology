@@ -121,16 +121,37 @@ func TestSharePermissions_RefusesAPrincipalDSMDoesNotHave(t *testing.T) {
 	}
 }
 
+// Custom rights cannot be written or cleared here: a principal with them is
+// left as it is, unless configuration lists it.
 func TestSharePermissions_LeavesCustomRightsToDSM(t *testing.T) {
 	s := webapitest.New(t)
 	f := photoAccounts(s)
 	f.do(func() { f.access["photo"]["user/ben"] = "custom" })
+	config := permsConfig(s, `groups = { administrators = "read_write" }`)
 	r.UnitTest(t, r.TestCase{
 		ProtoV6ProviderFactories: acctest.UnitProviderFactories(),
-		Steps: []r.TestStep{{
-			Config:      permsConfig(s, `groups = { administrators = "read_write" }`),
-			ExpectError: regexp.MustCompile(`(?s)user "ben" has custom rights on "photo"`),
-		}},
+		Steps: []r.TestStep{
+			{
+				Config: config,
+				Check: wantAccess(
+					f,
+					map[string]string{"group/administrators": "rw", "user/ben": "custom"},
+				),
+			},
+			{
+				Config: config,
+				ConfigPlanChecks: r.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
+					plancheck.ExpectEmptyPlan(),
+				}},
+			},
+			{
+				Config: permsConfig(s, `
+  users  = { ben = "read_only" }
+  groups = { administrators = "read_write" }
+`),
+				ExpectError: regexp.MustCompile(`(?s)user "ben" has custom rights on "photo"`),
+			},
+		},
 	})
 }
 

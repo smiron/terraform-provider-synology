@@ -30,13 +30,16 @@ type CloudInit struct {
 // format of user data: cloud-config, a script, an include list, a boothook,
 // a part handler, or a MIME multipart message.
 var cloudInitFormat = regexp.MustCompile(
-	`(?i)^(#cloud-config|#!|#include|#cloud-boothook|#part-handler|content-type:|mime-version:)`,
+	`(?i)^(#cloud-config|#!|#include|#cloud-boothook|#part-handler|#upstart-job|## template:|content-type:|mime-version:)`,
 )
 
 // withFormat gives cloud-config without its header the header cloud-init
 // needs, and leaves data of any other format as it is.
 func withFormat(data string) string {
-	if cloudInitFormat.MatchString(data) {
+	// A byte order mark or blank lines before the header do not hide it.
+	if cloudInitFormat.MatchString(
+		strings.TrimLeft(strings.TrimPrefix(data, "\ufeff"), " \t\r\n"),
+	) {
 		return data
 	}
 	return "#cloud-config\n" + data

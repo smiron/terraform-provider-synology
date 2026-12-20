@@ -38,7 +38,7 @@ Import it by its path, such as `/docker/app/config.yml`. A refresh after the imp
 - `access_time` (String) The time the file was last accessed.
 - `change_time` (String) The time the file was last changed.
 - `create_time` (String) The time the file was created.
-- `md5` (String) The MD5 hash of the file.
+- `md5` (String) The MD5 hash of the file as uploaded or imported. A change made to the file in DSM is not read back.
 - `modified_time` (String) The time the file was last modified.
 - `real_path` (String) The real path of the folder.
 

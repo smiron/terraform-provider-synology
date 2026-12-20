@@ -206,7 +206,15 @@ func (f *FileResource) afterWrite(ctx context.Context, data *FileResourceModel) 
 	p := data.Path.ValueString()
 	file, err := f.client.Get(webapi.Repeatable(ctx), p)
 	if err != nil {
-		diags.AddError("Failed to get file", fmt.Sprintf("Unable to get file, got error: %s", err))
+		// The upload worked: state must record it, or the file would be
+		// on DSM untracked, and a retry without overwrite would fail.
+		diags.AddWarning(
+			"Uploaded but not read back",
+			fmt.Sprintf("Reading %s after the upload failed: %v", p, err),
+		)
+		data.AccessTime, data.ModifiedTime = timetypes.NewRFC3339Null(), timetypes.NewRFC3339Null()
+		data.ChangeTime, data.CreateTime = timetypes.NewRFC3339Null(), timetypes.NewRFC3339Null()
+		data.RealPath, data.MD5 = types.StringNull(), types.StringNull()
 		return diags
 	}
 	data.ModifiedTime = timetypes.NewRFC3339TimeValue(file.Additional.Time.Mtime.Time)
@@ -474,8 +482,9 @@ func (f *FileResource) Schema(
 				Computed:            true,
 			},
 			"md5": schema.StringAttribute{
-				MarkdownDescription: "The MD5 hash of the file.",
-				Computed:            true,
+				MarkdownDescription: "The MD5 hash of the file as uploaded or imported. A change made to the file in " +
+					"DSM is not read back.",
+				Computed: true,
 			},
 		},
 	}

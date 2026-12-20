@@ -128,7 +128,15 @@ func (f *IsoResource) write(
 
 	file, err := f.client.Get(webapi.Repeatable(ctx), p)
 	if err != nil {
-		diags.AddError("Failed to get file", fmt.Sprintf("Unable to get file, got error: %s", err))
+		// The upload worked: state must record it, or the image would be
+		// on DSM untracked, and a retry without overwrite would fail.
+		diags.AddWarning(
+			"Uploaded but not read back",
+			fmt.Sprintf("Reading %s after the upload failed: %v", p, err),
+		)
+		data.AccessTime, data.ModifiedTime = timetypes.NewRFC3339Null(), timetypes.NewRFC3339Null()
+		data.ChangeTime, data.CreateTime = timetypes.NewRFC3339Null(), timetypes.NewRFC3339Null()
+		data.RealPath = types.StringNull()
 		return diags
 	}
 	data.setTimes(file)

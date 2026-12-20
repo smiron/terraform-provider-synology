@@ -630,6 +630,18 @@ func (p *EventResource) ValidateConfig(
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	// DSM keeps the address and the on-error choice only while notification
+	// is on: set without it, they would never match what DSM has.
+	if !data.NotifyEnable.IsUnknown() && !data.NotifyEnable.ValueBool() {
+		if data.NotifyMail.ValueString() != "" {
+			resp.Diagnostics.AddAttributeError(path.Root("notify_mail"), "Notification is off",
+				"notify_mail only applies when notify_enable is true.")
+		}
+		if data.NotifyIfError.ValueBool() {
+			resp.Diagnostics.AddAttributeError(path.Root("notify_if_error"), "Notification is off",
+				"notify_if_error only applies when notify_enable is true.")
+		}
+	}
 	if data.NotifyEnable.ValueBool() && !data.NotifyMail.IsUnknown() &&
 		data.NotifyMail.ValueString() == "" {
 		resp.Diagnostics.AddAttributeError(

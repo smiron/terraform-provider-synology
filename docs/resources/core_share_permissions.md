@@ -4,7 +4,7 @@ subcategory: "Core"
 description: |-
   The complete set of permissions local users and groups have on a shared folder (the Permissions tab of a shared folder).
   The set is complete: a local user or group with a permission of its own on the shared folder that is not listed has it cleared, including when the resource is created, and then gets only what its groups give it. To manage one user's or group's permission without touching the others, use synology_core_share_permission instead, and do not manage the same shared folder both ways.
-  A new shared folder gives administrators read and write access: list it in groups to keep that. A permission set in DSM with custom rights cannot be managed here: change it in DSM to a plain permission first. Destroying the resource leaves the permissions as they are.
+  A new shared folder gives administrators read and write access: list it in groups to keep that. A permission set in DSM with custom rights is left as it is: it is not in users or groups, and listing that user or group is refused until its permission is changed in DSM to a plain one. Destroying the resource leaves the permissions as they are.
 ---
 
 # Core: Share Permissions (Resource)
@@ -13,7 +13,7 @@ The complete set of permissions local users and groups have on a shared folder (
 
 **The set is complete:** a local user or group with a permission of its own on the shared folder that is not listed has it cleared, including when the resource is created, and then gets only what its groups give it. To manage one user's or group's permission without touching the others, use `synology_core_share_permission` instead, and do not manage the same shared folder both ways.
 
-A new shared folder gives `administrators` read and write access: list it in `groups` to keep that. A permission set in DSM with custom rights cannot be managed here: change it in DSM to a plain permission first. Destroying the resource leaves the permissions as they are.
+A new shared folder gives `administrators` read and write access: list it in `groups` to keep that. A permission set in DSM with custom rights is left as it is: it is not in `users` or `groups`, and listing that user or group is refused until its permission is changed in DSM to a plain one. Destroying the resource leaves the permissions as they are.
 
 ## Example Usage
 

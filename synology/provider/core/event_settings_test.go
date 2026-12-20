@@ -80,6 +80,8 @@ func TestEvent_RefusesSettingsThatCannotWork(t *testing.T) {
 		{`depends_on_tasks = ["db"]`, `A task cannot depend on itself`},
 		{`notify_enable = true`, `notify_mail must be set when notify_enable is true`},
 		{`depends_on_tasks = ["a[1]"]`, `must not contain \[ or \]`},
+		{`notify_mail = "ops@example.com"`, `notify_mail only applies when notify_enable is true`},
+		{`notify_if_error = true`, `notify_if_error only applies when notify_enable is true`},
 	} {
 		r.UnitTest(t, r.TestCase{
 			ProtoV6ProviderFactories: acctest.UnitProviderFactories(),

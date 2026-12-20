@@ -81,7 +81,7 @@ func (r *SharePermissionsResource) Schema(
 
 **The set is complete:** a local user or group with a permission of its own on the shared folder that is not listed has it cleared, including when the resource is created, and then gets only what its groups give it. To manage one user's or group's permission without touching the others, use ` + "`synology_core_share_permission`" + ` instead, and do not manage the same shared folder both ways.
 
-A new shared folder gives ` + "`administrators`" + ` read and write access: list it in ` + "`groups`" + ` to keep that. A permission set in DSM with custom rights cannot be managed here: change it in DSM to a plain permission first. Destroying the resource leaves the permissions as they are.
+A new shared folder gives ` + "`administrators`" + ` read and write access: list it in ` + "`groups`" + ` to keep that. A permission set in DSM with custom rights is left as it is: it is not in ` + "`users`" + ` or ` + "`groups`" + `, and listing that user or group is refused until its permission is changed in DSM to a plain one. Destroying the resource leaves the permissions as they are.
 `,
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
@@ -256,6 +256,20 @@ func (r *SharePermissionsResource) apply(
 		if from == to {
 			continue
 		}
+		if from == accessCustom && !wanted {
+			// Custom rights cannot be written here, nor cleared: they stay
+			// as DSM has them.
+			diags.AddWarning(
+				"Custom permission left as it is",
+				fmt.Sprintf(
+					"%s %q has custom rights on %q, which this resource leaves as they are.",
+					kind,
+					name,
+					share,
+				),
+			)
+			continue
+		}
 		if from == accessCustom {
 			diags.AddAttributeError(
 				path.Root(attrName),
@@ -325,7 +339,10 @@ func (r *SharePermissionsResource) apply(
 	var differing []string
 	for _, row := range after {
 		name := fmt.Sprint(row["name"])
-		to, _ := lookup(want, name)
+		to, wanted := lookup(want, name)
+		if rowAccess(row) == accessCustom && !wanted {
+			continue
+		}
 		if rowAccess(row) != to {
 			differing = append(differing, name)
 		}
@@ -417,8 +434,9 @@ func (r *SharePermissionsResource) Read(
 		configured := mapStrings(ctx, previous)
 		values := map[string]attr.Value{}
 		for _, row := range rows {
+			// Custom rights are not managed here.
 			access := rowAccess(row)
-			if access == "" {
+			if access == "" || access == accessCustom {
 				continue
 			}
 			name := fmt.Sprint(row["name"])

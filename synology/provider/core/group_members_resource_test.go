@@ -70,19 +70,32 @@ func TestGroupMembers_AreACompleteSet(t *testing.T) {
 	}
 }
 
+// DSM answers success for a name that is not a user, and would still carry
+// out the removals in the same call: a typo must change nothing.
 func TestGroupMembers_RefusesAUserDSMDoesNotHave(t *testing.T) {
 	s := webapitest.New(t)
 	f := newFakeAccounts(s)
 	f.addGroup("family", "")
 	f.addUser(map[string]any{"name": "ana"})
+	f.addUser(map[string]any{"name": "ben"}, "family")
 
 	r.UnitTest(t, r.TestCase{
 		ProtoV6ProviderFactories: acctest.UnitProviderFactories(),
-		Steps: []r.TestStep{{
-			Config:      membersConfig(s, "family", `["ana", "nobody"]`),
-			ExpectError: regexp.MustCompile(`(?s)DSM did not add nobody to\s+"family"`),
-		}},
+		Steps: []r.TestStep{
+			{
+				Config: membersConfig(s, "family", `["ana", "nobdy"]`),
+				ExpectError: regexp.MustCompile(
+					`(?s)DSM has no local users named nobdy.\s+Nothing was\s+changed`,
+				),
+			},
+		},
 	})
+	if n := len(s.Calls(groupMemberAPI, "change")); n != 0 {
+		t.Errorf("have %d changes, want none", n)
+	}
+	if have := f.membersOf("family"); !slices.Equal(have, []string{"ben"}) {
+		t.Errorf("members of family: %v, want ben still", have)
+	}
 }
 
 func TestGroupMembers_RefusesTheUsersGroup(t *testing.T) {

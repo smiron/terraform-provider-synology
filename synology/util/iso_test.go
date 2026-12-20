@@ -60,6 +60,10 @@ func TestWithFormat(t *testing.T) {
 		"#!/bin/sh\necho hi":                     "#!/bin/sh\necho hi",
 		"#include\nhttps://example.com/a.yaml":   "#include\nhttps://example.com/a.yaml",
 		"Content-Type: multipart/mixed; b=x\n\n": "Content-Type: multipart/mixed; b=x\n\n",
+		"## template: jinja\n#cloud-config\n":    "## template: jinja\n#cloud-config\n",
+		"#upstart-job\nstart on startup":         "#upstart-job\nstart on startup",
+		"\ufeff#!/bin/sh\necho hi":               "\ufeff#!/bin/sh\necho hi",
+		"\n\n#cloud-config\npackages: [htop]":    "\n\n#cloud-config\npackages: [htop]",
 	}
 	for in, want := range cases {
 		if got := withFormat(in); got != want {

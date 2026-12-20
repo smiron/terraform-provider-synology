@@ -161,7 +161,9 @@ func (r *GroupMembersResource) ModifyPlan(
 	var plan, state GroupMembersResourceModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
 	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
-	if resp.Diagnostics.HasError() || plan.Members.IsUnknown() {
+	// A member not known until apply, or another group, is checked at apply
+	// time against what DSM has.
+	if resp.Diagnostics.HasError() || !fullyKnown(plan.Members) || !plan.Group.Equal(state.Group) {
 		return
 	}
 	resp.Diagnostics.Append(
@@ -200,6 +202,19 @@ func (r *GroupMembersResource) refuseLockout(group string, have, want []string) 
 		)
 	}
 	return diags
+}
+
+// fullyKnown reports whether a set and every element of it are known.
+func fullyKnown(s types.Set) bool {
+	if s.IsUnknown() {
+		return false
+	}
+	for _, e := range s.Elements() {
+		if e.IsUnknown() {
+			return false
+		}
+	}
+	return true
 }
 
 func memberNames(ctx context.Context, s types.Set) []string {
@@ -276,6 +291,14 @@ func (r *GroupMembersResource) apply(
 	want []string,
 ) diag.Diagnostics {
 	var diags diag.Diagnostics
+	if strings.EqualFold(group, everyoneGroup) {
+		diags.AddAttributeError(
+			path.Root("group"),
+			"The users group cannot be managed",
+			"DSM puts every local user in the users group, and removing one from it is not possible.",
+		)
+		return diags
+	}
 	found, err := r.groupExists(ctx, group)
 	if err != nil {
 		diags.AddError("Failed to read group", err.Error())
@@ -313,6 +336,32 @@ func (r *GroupMembersResource) apply(
 	if len(add) == 0 && len(remove) == 0 {
 		return diags
 	}
+	// DSM answers success for a name that is not a user, and would still
+	// carry out the removals: every name is checked before anything is
+	// written.
+	users := &UserResource{client: r.client}
+	var missing []string
+	for _, n := range add {
+		_, exists, err := users.get(webapi.Repeatable(ctx), n)
+		if err != nil {
+			diags.AddError("Failed to read user", err.Error())
+			return diags
+		}
+		if !exists {
+			missing = append(missing, n)
+		}
+	}
+	if len(missing) > 0 {
+		diags.AddAttributeError(
+			path.Root("members"),
+			"No such users",
+			fmt.Sprintf(
+				"DSM has no local users named %s. Nothing was changed.",
+				strings.Join(missing, ", "),
+			),
+		)
+		return diags
+	}
 	err = webapi.Write(func() error {
 		_, callErr := webapi.Call(ctx, r.client, groupMemberAPI, "change", 1, webapi.Params{
 			"group": group, "add_member": add, "remove_member": remove,
@@ -336,7 +385,7 @@ func (r *GroupMembersResource) apply(
 		)
 		return diags
 	}
-	var missing []string
+	missing = nil
 	for _, n := range add {
 		if !slices.ContainsFunc(after, func(a string) bool { return strings.EqualFold(a, n) }) {
 			missing = append(missing, n)
