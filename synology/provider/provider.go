@@ -9,6 +9,7 @@ import (
 	"os"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/99designs/keyring"
@@ -108,6 +109,15 @@ func getBoolWithEnvFallback(attr types.Bool, envVar string, defaultValue bool) b
 		}
 	}
 	return defaultValue
+}
+
+// hostOf is the host name or address in the provider's host URL.
+func hostOf(host string) string {
+	u, err := url.Parse(host)
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(u.Hostname())
 }
 
 // portOf is the TCP port the provider connects to for host. The client
@@ -306,7 +316,7 @@ func (p *SynologyProvider) Configure(
 	} else {
 		tlsOptions.pins = splitPins(os.Getenv(SYNOLOGY_TLS_SPKI_SHA256_ENV_VAR))
 	}
-	options := providerdata.Options{User: user, Port: portOf(host)}
+	options := providerdata.Options{User: user, Host: hostOf(host), Port: portOf(host)}
 	var optErr error
 	if options.AllowScriptTasks, optErr = strictBool(
 		data.AllowScriptTasks,

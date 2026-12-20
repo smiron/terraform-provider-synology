@@ -1070,6 +1070,22 @@ var pages = []page{
 			},
 		},
 	},
+	{
+		name:  "login_portal_applications",
+		where: "Control Panel > Login Portal > Applications",
+		about: "Options shared by every application's portal. An application's alias is " +
+			"`synology_core_application_portal`.",
+		api:     "SYNO.Core.AppPortal.Config",
+		version: 1,
+		fields: []field{
+			{
+				"show_title_bar",
+				"Show DSM's title bar above an application opened through its portal; " +
+					"the opposite of DSM's \"Remove banner\" option.",
+				flagOf("show_titlebar"),
+			},
+		},
+	},
 }
 
 // smbProtocols are the codes of DSM's SMB protocol lists.

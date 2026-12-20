@@ -73,8 +73,8 @@ func TestPages_AreWellFormed(t *testing.T) {
 			}
 		})
 	}
-	if len(seenPages) != 40 {
-		t.Errorf("have %d pages, want 40", len(seenPages))
+	if len(seenPages) != 41 {
+		t.Errorf("have %d pages, want 41", len(seenPages))
 	}
 }
 

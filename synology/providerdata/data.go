@@ -59,7 +59,9 @@ type Options struct {
 	AllowRootTasks bool
 	// User is the account the provider signs in with.
 	User string
-	// Port is the TCP port the provider connects to DSM on.
+	// Host is the host name or address the provider connects to, and Port
+	// the TCP port.
+	Host string
 	Port int
 	// AllowNASRebind lets a refresh bind a resource to the NAS the provider
 	// now reaches, in place of the one it was bound to.

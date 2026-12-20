@@ -21,6 +21,11 @@ func Resources() []func() resource.Resource {
 		NewGroupMembersResource,
 		NewSharePermissionResource,
 		NewSharePermissionsResource,
+		NewCertificateResource,
+		NewCertificateBindingResource,
+		NewReverseProxyResource,
+		NewAccessControlProfileResource,
+		NewApplicationPortalResource,
 	}
 }
 
