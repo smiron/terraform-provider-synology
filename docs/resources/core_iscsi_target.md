@@ -4,7 +4,7 @@ subcategory: "Core"
 description: |-
   An iSCSI target (SAN Manager > iSCSI), with its CHAP authentication and the LUNs it presents.
   Creating refuses a name DSM already has: import that target instead. Renaming is refused, since DSM cannot rename a target. CHAP passwords are write-only: they are sent on create and whenever their version changes, and never stored in state. A target an initiator is connected to is not destroyed. Destroying deletes the target; the LUNs it presented stay.
-  DSM gives a deleted target's id to the next target it creates.
+  DSM gives a deleted target's id to the next target it creates, so a target deleted and made again in SAN Manager under the same name can go unnoticed.
 ---
 
 # Core: Iscsi Target (Resource)
@@ -13,7 +13,7 @@ An iSCSI target (SAN Manager > iSCSI), with its CHAP authentication and the LUNs
 
 Creating refuses a name DSM already has: import that target instead. Renaming is refused, since DSM cannot rename a target. CHAP passwords are write-only: they are sent on create and whenever their version changes, and never stored in state. A target an initiator is connected to is not destroyed. Destroying deletes the target; the LUNs it presented stay.
 
-DSM gives a deleted target's id to the next target it creates.
+DSM gives a deleted target's id to the next target it creates, so a target deleted and made again in SAN Manager under the same name can go unnoticed.
 
 ## Example Usage
 
@@ -69,7 +69,7 @@ resource "synology_core_iscsi_target" "vm" {
 Import is supported using the following syntax:
 
 ```shell
-# Import by the target's name. CHAP passwords cannot be read from DSM: set
-# chap_password_wo_version only when the password is to be sent again.
+# Import by the target's name. CHAP passwords cannot be read from DSM: the
+# first apply after an import sends the configured ones.
 terraform import synology_core_iscsi_target.vm vm
 ```
