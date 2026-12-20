@@ -4,6 +4,7 @@ subcategory: "Filestation"
 description: |-
   A folder in File Station.
   The resource refuses to be destroyed while deletion_protection is true, which is the default. Destroying a folder deletes it and everything in it, and so does a change of path, which replaces it. Set it to false and apply before destroying or replacing the folder. To stop managing a folder without deleting it, use terraform state rm or a removed block.
+  Even then, only an empty folder is destroyed, unless force_destroy is true.
 ---
 
 # Filestation: Folder (Resource)
@@ -11,6 +12,8 @@ description: |-
 A folder in File Station.
 
 **The resource refuses to be destroyed while `deletion_protection` is `true`, which is the default.** Destroying a folder deletes it and everything in it, and so does a change of `path`, which replaces it. Set it to `false` and apply before destroying or replacing the folder. To stop managing a folder without deleting it, use `terraform state rm` or a `removed` block.
+
+Even then, only an empty folder is destroyed, unless `force_destroy` is `true`.
 
 
 
@@ -25,6 +28,7 @@ A folder in File Station.
 
 - `create_parents` (Boolean) If true, create parent directories if they do not exist.
 - `deletion_protection` (Boolean) Refuse to destroy or replace the folder. Defaults to `true`. Both delete the folder and everything in it, so this must be set to `false`, and applied, before either is allowed.
+- `force_destroy` (Boolean) Destroy the folder even when it holds files or folders, which are deleted with it. Defaults to `false`: only an empty folder is destroyed.
 
 ### Read-Only
 

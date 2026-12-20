@@ -37,8 +37,9 @@ type FolderResourceModel struct {
 	Path          types.String `tfsdk:"path"`
 	CreateParents types.Bool   `tfsdk:"create_parents"`
 	RealPath      types.String `tfsdk:"real_path"`
-	// DeletionProtection lives only in state.
+	// DeletionProtection and ForceDestroy live only in state.
 	DeletionProtection types.Bool `tfsdk:"deletion_protection"`
+	ForceDestroy       types.Bool `tfsdk:"force_destroy"`
 }
 
 // Create implements resource.Resource.
@@ -142,6 +143,29 @@ func (f *FolderResource) Delete(
 		)
 		return
 	}
+	// DSM deletes a folder with everything in it. Unless that is asked
+	// for, only an empty folder is deleted.
+	if !data.ForceDestroy.ValueBool() {
+		list, err := f.client.List(ctx, path)
+		if err != nil {
+			resp.Diagnostics.AddError(
+				"Failed to check that the folder is empty",
+				fmt.Sprintf("Listing %q failed, so it was not deleted: %v", path, err),
+			)
+			return
+		}
+		if n := len(list.Files); n > 0 {
+			resp.Diagnostics.AddError(
+				"Folder is not empty",
+				fmt.Sprintf(
+					"%q holds %d files or folders, and destroying it would delete them. Empty it first, or set "+
+						"force_destroy = true and apply before destroying.",
+					path, n,
+				),
+			)
+			return
+		}
+	}
 	_, err := f.client.Delete(ctx, []string{path}, true)
 	if err != nil {
 		if e := errors.Unwrap(err); e != nil {
@@ -208,6 +232,9 @@ func (f *FolderResource) Read(
 	if data.DeletionProtection.IsNull() {
 		data.DeletionProtection = types.BoolValue(true)
 	}
+	if data.ForceDestroy.IsNull() {
+		data.ForceDestroy = types.BoolValue(false)
+	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
 
@@ -252,7 +279,8 @@ func (f *FolderResource) Schema(
 			"**The resource refuses to be destroyed while `deletion_protection` is `true`, which is the default.** " +
 			"Destroying a folder deletes it and everything in it, and so does a change of `path`, which replaces " +
 			"it. Set it to `false` and apply before destroying or replacing the folder. To stop managing a folder " +
-			"without deleting it, use `terraform state rm` or a `removed` block.",
+			"without deleting it, use `terraform state rm` or a `removed` block.\n\n" +
+			"Even then, only an empty folder is destroyed, unless `force_destroy` is `true`.",
 
 		Attributes: map[string]schema.Attribute{
 			"path": schema.StringAttribute{
@@ -282,6 +310,13 @@ func (f *FolderResource) Schema(
 				Optional: true,
 				Computed: true,
 				Default:  booldefault.StaticBool(true),
+			},
+			"force_destroy": schema.BoolAttribute{
+				MarkdownDescription: "Destroy the folder even when it holds files or folders, which are deleted with it. " +
+					"Defaults to `false`: only an empty folder is destroyed.",
+				Optional: true,
+				Computed: true,
+				Default:  booldefault.StaticBool(false),
 			},
 		},
 	}

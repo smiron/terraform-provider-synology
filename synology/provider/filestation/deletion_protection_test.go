@@ -23,6 +23,7 @@ func TestFolder_IsProtectedFromDeletion(t *testing.T) {
 		CreateParents:      types.BoolValue(true),
 		RealPath:           types.StringValue("/volume1/docker/app"),
 		DeletionProtection: types.BoolValue(true),
+		ForceDestroy:       types.BoolValue(false),
 	}); diags.HasError() {
 		t.Fatalf("building state: %v", diags)
 	}
@@ -50,6 +51,7 @@ func TestFolder_UpdateSavesThePlan(t *testing.T) {
 		CreateParents:      types.BoolValue(true),
 		RealPath:           types.StringValue("/volume1/docker/app"),
 		DeletionProtection: types.BoolValue(true),
+		ForceDestroy:       types.BoolValue(false),
 	}
 	state := tfsdk.State{Schema: schemaResp.Schema}
 	state.Set(ctx, model)
