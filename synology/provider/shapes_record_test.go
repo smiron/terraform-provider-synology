@@ -91,11 +91,10 @@ func TestRecordReplyShapes(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	var info struct {
-		Version string `json:"productversion"`
-		Build   string `json:"buildnumber"`
-	}
+	// The version DSM reports, such as "DSM 7.4.1-90080".
+	var info map[string]any
 	_ = webapi.CallInto(ctx, cli, "SYNO.Core.System", "info", 1, nil, &info)
+	version, _ := info["firmware_ver"].(string)
 
 	dir := filepath.Join("..", "webapi", "webapitest", "shapes")
 	for _, rec := range shapeCalls {
@@ -119,8 +118,16 @@ func TestRecordReplyShapes(t *testing.T) {
 			t.Errorf("%s %s: %v", rec.API, rec.Method, err)
 			continue
 		}
-		rec.DSM = info.Version + "-" + info.Build
+		rec.DSM = version
 		rec.Shape = webapitest.ShapeOf(data)
+		// A key DSM sends only in some states (an application's alias,
+		// once one is set) is kept from an earlier recording.
+		if earlier, err := os.ReadFile(filepath.Join(dir, rec.FileName())); err == nil {
+			var old webapitest.Recording
+			if json.Unmarshal(earlier, &old) == nil && old.Shape != nil {
+				rec.Shape = webapitest.MergeShapes(old.Shape, rec.Shape)
+			}
+		}
 		b, err := json.MarshalIndent(rec, "", "  ")
 		if err != nil {
 			t.Fatal(err)

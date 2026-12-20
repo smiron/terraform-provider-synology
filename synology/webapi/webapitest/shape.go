@@ -52,6 +52,15 @@ func ShapeOf(v any) *Shape {
 	return s
 }
 
+// MergeShapes returns a shape holding what a and b saw, as recordings of
+// the same call in different states.
+func MergeShapes(a, b *Shape) *Shape {
+	out := &Shape{}
+	out.merge(a)
+	out.merge(b)
+	return out
+}
+
 // merge adds what o saw to s.
 func (s *Shape) merge(o *Shape) {
 	for _, t := range o.Types {
