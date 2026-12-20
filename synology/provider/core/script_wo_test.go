@@ -134,6 +134,11 @@ func updateEventWithScriptWO(t *testing.T, newVersion int64) string {
 		Event:           types.StringValue("bootup"),
 		Run:             types.BoolValue(false),
 		When:            when,
+		Enabled:         types.BoolValue(true),
+		NotifyEnable:    types.BoolValue(false),
+		NotifyIfError:   types.BoolValue(false),
+		NotifyMail:      types.StringValue(""),
+		DependsOn:       types.ListValueMust(types.StringType, nil),
 	}
 	plan := state
 	plan.Event = types.StringValue("shutdown")

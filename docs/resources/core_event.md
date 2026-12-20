@@ -35,7 +35,12 @@ resource "synology_core_event" "test" {
 
 > **NOTE**: [Write-only arguments](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments) are supported in Terraform 1.11 and later.
 
+- `depends_on_tasks` (List of String) Other triggered tasks of the same event that must finish before this one runs, by name, in order (DSM's pre-tasks). Left out, the task keeps the pre-tasks DSM has.
+- `enabled` (Boolean) Whether the task runs when its event happens. Defaults to `true`.
 - `event` (String) Event trigger to run script. One of `bootup` or `shutdown`
+- `notify_enable` (Boolean) Whether DSM emails the task's run details. Defaults to `false`.
+- `notify_if_error` (Boolean) Whether DSM sends run details only when the task fails. Defaults to `false`.
+- `notify_mail` (String) Email addresses that receive the run details, separated by commas. Required when `notify_enable` is true.
 - `run` (Boolean) Whether to run the event after creation.
 - `script` (String) Script content to run in the event. Kept in state; to keep it out, use `script_wo`. Exactly one of the two is required.
 - `script_wo` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) Script content to run in the event, write-only: sent to DSM when the task is created and when `script_wo_version` changes, and never stored in state. Needs Terraform 1.11 or later.

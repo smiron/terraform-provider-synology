@@ -46,12 +46,46 @@ type EventResourceModel struct {
 
 	Run  types.Bool `tfsdk:"run"`
 	When types.List `tfsdk:"when"`
+
+	Enabled       types.Bool   `tfsdk:"enabled"`
+	NotifyEnable  types.Bool   `tfsdk:"notify_enable"`
+	NotifyIfError types.Bool   `tfsdk:"notify_if_error"`
+	NotifyMail    types.String `tfsdk:"notify_mail"`
+	DependsOn     types.List   `tfsdk:"depends_on_tasks"`
+}
+
+// encodeDepends writes task names the way DSM keeps a triggered task's
+// pre-tasks: each in brackets, "[backup][cleanup]".
+func encodeDepends(names []string) string {
+	var b strings.Builder
+	for _, n := range names {
+		b.WriteString("[" + n + "]")
+	}
+	return b.String()
+}
+
+// decodeDepends reads DSM's "[backup][cleanup]".
+func decodeDepends(s string) []string {
+	s = strings.TrimSuffix(strings.TrimPrefix(s, "["), "]")
+	if s == "" {
+		return []string{}
+	}
+	return strings.Split(s, "][")
+}
+
+func dependsValue(names []string) types.List {
+	values := make([]attr.Value, 0, len(names))
+	for _, n := range names {
+		values = append(values, types.StringValue(n))
+	}
+	return types.ListValueMust(types.StringType, values)
 }
 
 var (
-	_ resource.Resource                = &EventResource{}
-	_ resource.ResourceWithImportState = &EventResource{}
-	_ resource.ResourceWithModifyPlan  = &EventResource{}
+	_ resource.Resource                   = &EventResource{}
+	_ resource.ResourceWithValidateConfig = &EventResource{}
+	_ resource.ResourceWithImportState    = &EventResource{}
+	_ resource.ResourceWithModifyPlan     = &EventResource{}
 )
 
 func NewEventResource() resource.Resource {
@@ -123,6 +157,9 @@ func (p *EventResource) Create(
 	}
 
 	p.readBack(ctx, eventReq, &resp.Diagnostics)
+	if data.DependsOn.IsUnknown() {
+		data.DependsOn = dependsValue(decodeDepends(eventReq.DependOnTask))
+	}
 
 	// Save data into Terraform state
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
@@ -206,6 +243,25 @@ func eventDiffering(sent, have core.EventRequest) []string {
 	if owner := eventOwner(have.Owner); owner != "" && owner != eventOwner(sent.Owner) {
 		out = append(out, "user")
 	}
+	if have.Enable != sent.Enable {
+		out = append(out, "enabled")
+	}
+	if have.DependOnTask != sent.DependOnTask {
+		out = append(out, "depends_on_tasks")
+	}
+	if have.NotifyEnabled != sent.NotifyEnabled {
+		out = append(out, "notify_enable")
+	}
+	// DSM keeps the address and the on-error choice only while
+	// notification is on.
+	if sent.NotifyEnabled {
+		if have.NotifyMail != sent.NotifyMail {
+			out = append(out, "notify_mail")
+		}
+		if have.NotifyIfError != sent.NotifyIfError {
+			out = append(out, "notify_if_error")
+		}
+	}
 	return out
 }
 
@@ -279,30 +335,14 @@ func (p *EventResource) Update(
 	}
 	p.readBack(ctx, eventReq, &resp.Diagnostics)
 
-	if plan.Run.ValueBool() != state.Run.ValueBool() {
-		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("run"), plan.Run)...)
+	// The whole plan: an attribute written one by one is an attribute that
+	// can be forgotten.
+	if plan.DependsOn.IsUnknown() {
+		plan.DependsOn = dependsValue(decodeDepends(eventReq.DependOnTask))
 	}
-
-	if !plan.When.Equal(state.When) {
-		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("when"), plan.When)...)
-	}
-
-	if plan.Name.ValueString() != state.Name.ValueString() {
-		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("name"), plan.Name)...)
-	}
-
-	if !plan.Script.Equal(state.Script) {
-		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("script"), plan.Script)...)
-	}
-	if !plan.ScriptWOVersion.Equal(state.ScriptWOVersion) {
-		resp.Diagnostics.Append(
-			resp.State.SetAttribute(ctx, path.Root("script_wo_version"), plan.ScriptWOVersion)...)
-	}
-	if !plan.User.Equal(state.User) {
-		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("user"), plan.User)...)
-	}
-	if !plan.Event.Equal(state.Event) {
-		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("event"), plan.Event)...)
+	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+	if resp.Diagnostics.HasError() {
+		return
 	}
 
 	when := []string{}
@@ -411,6 +451,11 @@ func (p *EventResource) Read(
 		data.User = types.StringValue(owner)
 	}
 	data.Event = types.StringValue(event.Event)
+	data.Enabled = types.BoolValue(event.Enable)
+	data.NotifyEnable = types.BoolValue(event.NotifyEnabled)
+	data.NotifyIfError = types.BoolValue(event.NotifyIfError)
+	data.NotifyMail = types.StringValue(event.NotifyMail)
+	data.DependsOn = dependsValue(decodeDepends(event.DependOnTask))
 	if data.When.IsNull() || data.When.IsUnknown() {
 		data.When = types.ListValueMust(types.StringType, []attr.Value{
 			types.StringValue("apply"),
@@ -498,6 +543,47 @@ func (p *EventResource) Schema(
 					stringplanmodifier.UseStateForUnknown(),
 				},
 			},
+			"enabled": schema.BoolAttribute{
+				MarkdownDescription: "Whether the task runs when its event happens. Defaults to `true`.",
+				Optional:            true,
+				Computed:            true,
+				Default:             booldefault.StaticBool(true),
+			},
+			"notify_enable": schema.BoolAttribute{
+				MarkdownDescription: "Whether DSM emails the task's run details. Defaults to `false`.",
+				Optional:            true,
+				Computed:            true,
+				Default:             booldefault.StaticBool(false),
+			},
+			"notify_if_error": schema.BoolAttribute{
+				MarkdownDescription: "Whether DSM sends run details only when the task fails. Defaults to `false`.",
+				Optional:            true,
+				Computed:            true,
+				Default:             booldefault.StaticBool(false),
+			},
+			"notify_mail": schema.StringAttribute{
+				MarkdownDescription: "Email addresses that receive the run details, separated by commas. Required when " +
+					"`notify_enable` is true.",
+				Optional: true,
+				Computed: true,
+				Default:  stringdefault.StaticString(""),
+			},
+			"depends_on_tasks": schema.ListAttribute{
+				MarkdownDescription: "Other triggered tasks of the same event that must finish before this one runs, " +
+					"by name, in order (DSM's pre-tasks). Left out, the task keeps the pre-tasks DSM has.",
+				ElementType: types.StringType,
+				Optional:    true,
+				Computed:    true,
+				PlanModifiers: []planmodifier.List{
+					listplanmodifier.UseStateForUnknown(),
+				},
+				Validators: []validator.List{
+					listvalidator.ValueStringsAre(
+						stringvalidator.LengthAtLeast(1),
+						stringvalidator.RegexMatches(regexp.MustCompile(`^[^\[\]]+$`), "must not contain [ or ]"),
+					),
+				},
+			},
 			"run": schema.BoolAttribute{
 				MarkdownDescription: "Whether to run the event after creation.",
 				Optional:            true,
@@ -527,6 +613,40 @@ func (p *EventResource) Schema(
 				},
 			},
 		},
+	}
+}
+
+// ValidateConfig implements resource.ResourceWithValidateConfig.
+func (p *EventResource) ValidateConfig(
+	ctx context.Context,
+	req resource.ValidateConfigRequest,
+	resp *resource.ValidateConfigResponse,
+) {
+	var data EventResourceModel
+	resp.Diagnostics.Append(req.Config.Get(ctx, &data)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if data.NotifyEnable.ValueBool() && !data.NotifyMail.IsUnknown() && data.NotifyMail.ValueString() == "" {
+		resp.Diagnostics.AddAttributeError(
+			path.Root("notify_mail"),
+			"Missing notification email",
+			"notify_mail must be set when notify_enable is true.",
+		)
+	}
+	if data.DependsOn.IsNull() || data.DependsOn.IsUnknown() || data.Name.IsUnknown() {
+		return
+	}
+	var depends []types.String
+	resp.Diagnostics.Append(data.DependsOn.ElementsAs(ctx, &depends, false)...)
+	for _, d := range depends {
+		if d.Equal(data.Name) {
+			resp.Diagnostics.AddAttributeError(
+				path.Root("depends_on_tasks"),
+				"A task cannot depend on itself",
+				fmt.Sprintf("%q is in its own depends_on_tasks.", data.Name.ValueString()),
+			)
+		}
 	}
 }
 
@@ -625,16 +745,26 @@ func getEventRequest(data EventResourceModel) core.EventRequest {
 
 	user := data.User.ValueString()
 
+	var depends []string
+	if !data.DependsOn.IsNull() && !data.DependsOn.IsUnknown() {
+		data.DependsOn.ElementsAs(context.Background(), &depends, false)
+	}
+	enabled := true
+	if !data.Enabled.IsNull() && !data.Enabled.IsUnknown() {
+		enabled = data.Enabled.ValueBool()
+	}
+
 	return core.EventRequest{
 		Name:               data.Name.ValueString(),
 		Owner:              map[string]string{"0": user},
 		Operation:          data.Script.ValueString(),
 		OperationType:      "script",
 		Event:              event,
-		Enable:             true,
-		NotifyEnabled:      false,
-		NotifyIfError:      false,
-		NotifyMail:         "",
+		Enable:             enabled,
+		DependOnTask:       encodeDepends(depends),
+		NotifyEnabled:      data.NotifyEnable.ValueBool(),
+		NotifyIfError:      data.NotifyIfError.ValueBool(),
+		NotifyMail:         data.NotifyMail.ValueString(),
 		SynoConfirmPWToken: "",
 	}
 }

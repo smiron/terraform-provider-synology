@@ -33,6 +33,9 @@ func TestEventReadBack_WarnsWhenDSMKeepsTheOldScript(t *testing.T) {
 		Name: types.StringValue("on boot"), Script: types.StringValue("echo old"),
 		User: types.StringValue("backup"), Event: types.StringValue("bootup"),
 		Run: types.BoolValue(false), When: when,
+		Enabled: types.BoolValue(true), NotifyEnable: types.BoolValue(false),
+		NotifyIfError: types.BoolValue(false), NotifyMail: types.StringValue(""),
+		DependsOn: types.ListValueMust(types.StringType, nil),
 	}
 	plan := state
 	plan.Script = types.StringValue("echo new")
