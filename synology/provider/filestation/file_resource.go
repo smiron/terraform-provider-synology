@@ -10,8 +10,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"encoding/base64"
 	"github.com/hashicorp/go-retryablehttp"
 	"github.com/hashicorp/terraform-plugin-framework-timetypes/timetypes"
+	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
@@ -19,6 +21,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -28,6 +31,8 @@ import (
 	"github.com/synology-community/go-synology/pkg/util/form"
 	"github.com/synology-community/terraform-provider-synology/synology/util"
 	"github.com/synology-community/terraform-provider-synology/synology/webapi"
+	"net/http"
+	"regexp"
 )
 
 // Ensure provider defined types fully satisfy framework interfaces.
@@ -41,6 +46,9 @@ var (
 // in state until configuration gives its source.
 const importContentLimit = 1 << 20
 
+// base64Pattern matches standard base64, with its padding.
+var base64Pattern = regexp.MustCompile(`^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$`)
+
 func NewFileResource() resource.Resource {
 	return &FileResource{}
 }
@@ -53,17 +61,22 @@ type FileResource struct {
 
 // FileResourceModel describes the resource data model.
 type FileResourceModel struct {
-	Path          types.String      `tfsdk:"path"`
-	Content       types.String      `tfsdk:"content"`
-	Url           types.String      `tfsdk:"url"`
-	CreateParents types.Bool        `tfsdk:"create_parents"`
-	Overwrite     types.Bool        `tfsdk:"overwrite"`
-	AccessTime    timetypes.RFC3339 `tfsdk:"access_time"`
-	ModifiedTime  timetypes.RFC3339 `tfsdk:"modified_time"`
-	ChangeTime    timetypes.RFC3339 `tfsdk:"change_time"`
-	CreateTime    timetypes.RFC3339 `tfsdk:"create_time"`
-	RealPath      types.String      `tfsdk:"real_path"`
-	MD5           types.String      `tfsdk:"md5"`
+	Path          types.String `tfsdk:"path"`
+	Content       types.String `tfsdk:"content"`
+	Url           types.String `tfsdk:"url"`
+	ContentBase64 types.String `tfsdk:"content_base64"`
+	// ContentWO is write-only: it is in configuration, never in plan or
+	// state.
+	ContentWO        types.String      `tfsdk:"content_wo"`
+	ContentWOVersion types.Int64       `tfsdk:"content_wo_version"`
+	CreateParents    types.Bool        `tfsdk:"create_parents"`
+	Overwrite        types.Bool        `tfsdk:"overwrite"`
+	AccessTime       timetypes.RFC3339 `tfsdk:"access_time"`
+	ModifiedTime     timetypes.RFC3339 `tfsdk:"modified_time"`
+	ChangeTime       timetypes.RFC3339 `tfsdk:"change_time"`
+	CreateTime       timetypes.RFC3339 `tfsdk:"create_time"`
+	RealPath         types.String      `tfsdk:"real_path"`
+	MD5              types.String      `tfsdk:"md5"`
 }
 
 // Create implements resource.Resource.
@@ -73,85 +86,126 @@ func (f *FileResource) Create(
 	resp *resource.CreateResponse,
 ) {
 	var data FileResourceModel
-
-	// Read Terraform plan data into the model
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &data)...)
-
 	if resp.Diagnostics.HasError() {
 		return
 	}
 
-	createParents := data.CreateParents.ValueBool()
-	overwrite := data.Overwrite.ValueBool()
-	path := data.Path.ValueString()
-	fileContent := data.Content.ValueString()
-	fileName := filepath.Base(data.Path.ValueString())
-	fileDir := filepath.Dir(data.Path.ValueString())
-
-	if (!data.Url.IsNull() && !data.Url.IsUnknown()) &&
-		(data.Content.IsNull() || data.Content.IsUnknown()) {
-
-		dresp, err := retryablehttp.NewClient().Get(data.Url.ValueString())
-		if err != nil {
-			resp.Diagnostics.AddError(
-				"Failed to download file",
-				fmt.Sprintf("Unable to download file, got error: %s", err),
-			)
-			return
-		}
-
-		defer func() {
-			_ = dresp.Body.Close()
-		}()
-
-		dbody, err := io.ReadAll(dresp.Body)
-		if err != nil {
-			resp.Diagnostics.AddError(
-				"Failed to read file",
-				fmt.Sprintf("Unable to read file, got error: %s", err),
-			)
-			return
-		}
-		fileContent = string(dbody)
+	content, diags := f.source(ctx, data, req.Config)
+	resp.Diagnostics.Append(diags...)
+	if resp.Diagnostics.HasError() {
+		return
 	}
+	resp.Diagnostics.Append(f.upload(ctx, data, content, data.Overwrite.ValueBool())...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	resp.Diagnostics.Append(f.afterWrite(ctx, &data)...)
+	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+}
 
-	dctx, cancel := context.WithTimeout(ctx, 120*time.Minute)
+// fileSources are the attributes that say where a file's content comes
+// from. content_wo is not one: it is never in state, its version is.
+var fileSources = []string{"content", "content_base64", "url", "content_wo_version"}
+
+func known(v types.String) bool { return !v.IsNull() && !v.IsUnknown() }
+
+// source returns the file's content, from whichever source configuration
+// gives. Write-only content is only in configuration.
+func (f *FileResource) source(
+	ctx context.Context, data FileResourceModel, config tfsdk.Config,
+) (string, diag.Diagnostics) {
+	var diags diag.Diagnostics
+	switch {
+	case known(data.Content):
+		return data.Content.ValueString(), diags
+	case known(data.ContentBase64):
+		b, err := base64.StdEncoding.DecodeString(data.ContentBase64.ValueString())
+		if err != nil {
+			diags.AddAttributeError(path.Root("content_base64"), "Invalid base64 content", err.Error())
+		}
+		return string(b), diags
+	case !data.ContentWOVersion.IsNull():
+		wo := types.StringNull()
+		if !config.Raw.IsNull() {
+			diags.Append(config.GetAttribute(ctx, path.Root("content_wo"), &wo)...)
+		}
+		if wo.IsNull() {
+			diags.AddAttributeError(
+				path.Root("content_wo"),
+				"Missing write-only content",
+				"content_wo_version is set, so configuration must give content_wo.",
+			)
+		}
+		return wo.ValueString(), diags
+	case known(data.Url):
+		return download(ctx, data.Url.ValueString())
+	}
+	return "", diags
+}
+
+// download fetches a file's content from a URL. An answer that is not a
+// success is an error: uploading it would store an error page as the file.
+func download(ctx context.Context, url string) (string, diag.Diagnostics) {
+	var diags diag.Diagnostics
+	c := retryablehttp.NewClient()
+	// The default logger prints every request to stderr.
+	c.Logger = nil
+	req, err := retryablehttp.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err == nil {
+		var res *http.Response
+		if res, err = c.Do(req); err == nil {
+			defer func() { _ = res.Body.Close() }()
+			if res.StatusCode < 200 || res.StatusCode > 299 {
+				err = fmt.Errorf("the server answered %s", res.Status)
+			} else {
+				var body []byte
+				if body, err = io.ReadAll(res.Body); err == nil {
+					return string(body), diags
+				}
+			}
+		}
+	}
+	diags.AddAttributeError(path.Root("url"), "Failed to download file", fmt.Sprintf("%s: %v", url, err))
+	return "", diags
+}
+
+// upload writes content to the file's path.
+func (f *FileResource) upload(
+	ctx context.Context, data FileResourceModel, content string, overwrite bool,
+) diag.Diagnostics {
+	var diags diag.Diagnostics
+	uctx, cancel := context.WithTimeout(ctx, 120*time.Minute)
 	defer cancel()
-
-	// Upload the file
-	_, err := f.client.Upload(dctx, fileDir, form.File{
-		Name:    fileName,
-		Content: fileContent,
-	}, createParents, overwrite)
+	_, err := f.client.Upload(uctx, filepath.Dir(data.Path.ValueString()), form.File{
+		Name:    filepath.Base(data.Path.ValueString()),
+		Content: content,
+	}, data.CreateParents.ValueBool(), overwrite)
 	if err != nil {
-		resp.Diagnostics.AddError(
-			"Failed to upload file",
-			fmt.Sprintf("Unable to upload file, got error: %s", err),
-		)
-		return
+		diags.AddError("Failed to upload file", fmt.Sprintf("Unable to upload file, got error: %s", err))
 	}
+	return diags
+}
 
-	file, err := f.client.Get(ctx, path)
+// afterWrite reads back what DSM has after an upload.
+func (f *FileResource) afterWrite(ctx context.Context, data *FileResourceModel) diag.Diagnostics {
+	var diags diag.Diagnostics
+	p := data.Path.ValueString()
+	file, err := f.client.Get(webapi.Repeatable(ctx), p)
 	if err != nil {
-		resp.Diagnostics.AddError(
-			"Failed to get file",
-			fmt.Sprintf("Unable to get file, got error: %s", err),
-		)
-		return
+		diags.AddError("Failed to get file", fmt.Sprintf("Unable to get file, got error: %s", err))
+		return diags
 	}
-
 	data.ModifiedTime = timetypes.NewRFC3339TimeValue(file.Additional.Time.Mtime.Time)
 	data.AccessTime = timetypes.NewRFC3339TimeValue(file.Additional.Time.Atime.Time)
 	data.ChangeTime = timetypes.NewRFC3339TimeValue(file.Additional.Time.Ctime.Time)
 	data.CreateTime = timetypes.NewRFC3339TimeValue(file.Additional.Time.Crtime.Time)
 	data.RealPath = types.StringValue(file.Additional.RealPath)
-
-	if md5, err := f.client.MD5(ctx, path); err == nil {
+	data.MD5 = types.StringNull()
+	if md5, err := f.client.MD5(webapi.Repeatable(ctx), p); err == nil {
 		data.MD5 = types.StringValue(md5.MD5)
 	}
-
-	// Save data into Terraform state
-	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+	return diags
 }
 
 // Delete implements resource.Resource.
@@ -230,7 +284,8 @@ func (f *FileResource) Read(
 
 	// Just imported: neither source is known. A text file is read back, so
 	// that configuration with the same content plans no change.
-	if data.Content.IsNull() && data.Url.IsNull() && f.raw != nil {
+	if data.Content.IsNull() && data.Url.IsNull() && data.ContentBase64.IsNull() &&
+		data.ContentWOVersion.IsNull() && f.raw != nil {
 		if size, ok := f.fileSize(ctx, fPath); !ok || size > importContentLimit {
 			resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 			return
@@ -244,86 +299,42 @@ func (f *FileResource) Read(
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
 
-// Update implements resource.Resource.
+// Update implements resource.Resource. A new path or source replaces the
+// file, so an update uploads only for an imported file recording its source
+// for the first time; any other change lives only in state.
 func (f *FileResource) Update(
 	ctx context.Context,
 	req resource.UpdateRequest,
 	resp *resource.UpdateResponse,
 ) {
-	var data FileResourceModel
-
-	// Read Terraform configuration data into the model
-	resp.Diagnostics.Append(req.Plan.Get(ctx, &data)...)
-
-	path := data.Path.ValueString()
-	fileName := filepath.Base(data.Path.ValueString())
-	fileDir := filepath.Dir(data.Path.ValueString())
-	var fileContent string
-
-	if !data.Content.IsNull() && !data.Content.IsUnknown() {
-		fileContent = data.Content.ValueString()
-	}
-
-	if (!data.Url.IsNull() && !data.Url.IsUnknown()) &&
-		(data.Content.IsNull() || data.Content.IsUnknown()) {
-
-		dresp, err := retryablehttp.NewClient().Get(data.Url.ValueString())
-		if err != nil {
-			resp.Diagnostics.AddError(
-				"Failed to download file",
-				fmt.Sprintf("Unable to download file, got error: %s", err),
-			)
-			return
-		}
-
-		dbody, err := io.ReadAll(dresp.Body)
-		if err != nil {
-			resp.Diagnostics.AddError(
-				"Failed to read file",
-				fmt.Sprintf("Unable to read file, got error: %s", err),
-			)
-			return
-		}
-		fileContent = string(dbody)
-	}
-
-	// Upload the file
-	_, err := f.client.Upload(
-		ctx,
-		fileDir,
-		form.File{
-			Name:    fileName,
-			Content: fileContent,
-		}, data.CreateParents.ValueBool(),
-		true)
-	if err != nil {
-		resp.Diagnostics.AddError(
-			"Failed to upload file",
-			fmt.Sprintf("Unable to upload file, got error: %s", err),
-		)
+	var plan, state FileResourceModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() {
 		return
 	}
 
-	file, err := f.client.Get(ctx, path)
-	if err != nil {
-		resp.Diagnostics.AddError(
-			"Failed to get file",
-			fmt.Sprintf("Unable to get file, got error: %s", err),
-		)
+	sourceChanged := !plan.Content.Equal(state.Content) || !plan.ContentBase64.Equal(state.ContentBase64) ||
+		!plan.Url.Equal(state.Url) || !plan.ContentWOVersion.Equal(state.ContentWOVersion)
+	if !sourceChanged {
+		plan.AccessTime, plan.ModifiedTime = state.AccessTime, state.ModifiedTime
+		plan.ChangeTime, plan.CreateTime = state.ChangeTime, state.CreateTime
+		plan.RealPath, plan.MD5 = state.RealPath, state.MD5
+		resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 		return
 	}
-	data.ModifiedTime = timetypes.NewRFC3339TimeValue(file.Additional.Time.Mtime.Time)
-	data.AccessTime = timetypes.NewRFC3339TimeValue(file.Additional.Time.Atime.Time)
-	data.ChangeTime = timetypes.NewRFC3339TimeValue(file.Additional.Time.Ctime.Time)
-	data.CreateTime = timetypes.NewRFC3339TimeValue(file.Additional.Time.Crtime.Time)
-	data.RealPath = types.StringValue(file.Additional.RealPath)
 
-	if md5, err := f.client.MD5(ctx, path); err == nil {
-		data.MD5 = types.StringValue(md5.MD5)
+	content, diags := f.source(ctx, plan, req.Config)
+	resp.Diagnostics.Append(diags...)
+	if resp.Diagnostics.HasError() {
+		return
 	}
-
-	// Save data into Terraform state
-	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+	resp.Diagnostics.Append(f.upload(ctx, plan, content, true)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	resp.Diagnostics.Append(f.afterWrite(ctx, &plan)...)
+	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
 // Metadata implements resource.Resource.
@@ -351,31 +362,64 @@ func (f *FileResource) Schema(
 
 		Attributes: map[string]schema.Attribute{
 			"path": schema.StringAttribute{
-				MarkdownDescription: "A destination folder path starting with a shared folder to which files can be uploaded.",
+				MarkdownDescription: "The file's path, starting with its shared folder. Changing it replaces the file.",
 				Required:            true,
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.RequiresReplace(),
+				},
 			},
 			"content": schema.StringAttribute{
-				MarkdownDescription: "The raw file contents to add to the Synology NAS.",
-				Optional:            true,
+				MarkdownDescription: "The file's content, as text. Exactly one of `content`, `content_base64`, " +
+					"`content_wo` and `url` is required; changing it replaces the file.",
+				Optional: true,
 				PlanModifiers: []planmodifier.String{
-					util.RequiresReplaceUnlessImported("content", "url"),
+					util.RequiresReplaceUnlessImported(fileSources...),
 				},
 				Validators: []validator.String{
 					stringvalidator.ExactlyOneOf(
+						path.MatchRoot("content"),
+						path.MatchRoot("content_base64"),
+						path.MatchRoot("content_wo"),
 						path.MatchRoot("url"),
-						path.MatchRoot("content")),
+					),
+				},
+			},
+			"content_base64": schema.StringAttribute{
+				MarkdownDescription: "The file's content, base64-encoded, for content that is not text, such as " +
+					"`filebase64(\"logo.png\")`.",
+				Optional: true,
+				PlanModifiers: []planmodifier.String{
+					util.RequiresReplaceUnlessImported(fileSources...),
+				},
+				Validators: []validator.String{
+					stringvalidator.RegexMatches(base64Pattern, "must be base64-encoded"),
+				},
+			},
+			"content_wo": schema.StringAttribute{
+				MarkdownDescription: "The file's content, write-only: uploaded when the file is created and when " +
+					"`content_wo_version` changes, and never stored in state. Needs Terraform 1.11 or later.",
+				Optional:  true,
+				Sensitive: true,
+				WriteOnly: true,
+				Validators: []validator.String{
+					stringvalidator.AlsoRequires(path.MatchRoot("content_wo_version")),
+				},
+			},
+			"content_wo_version": schema.Int64Attribute{
+				MarkdownDescription: "Change this number to upload `content_wo` again, which replaces the file.",
+				Optional:            true,
+				PlanModifiers: []planmodifier.Int64{
+					util.RequiresReplaceUnlessImportedInt64(fileSources...),
+				},
+				Validators: []validator.Int64{
+					int64validator.AlsoRequires(path.MatchRoot("content_wo")),
 				},
 			},
 			"url": schema.StringAttribute{
-				MarkdownDescription: "A file url to download and add to the Synology NAS.",
+				MarkdownDescription: "A URL to download the file's content from. It must answer with a success.",
 				Optional:            true,
 				PlanModifiers: []planmodifier.String{
-					util.RequiresReplaceUnlessImported("content", "url"),
-				},
-				Validators: []validator.String{
-					stringvalidator.ExactlyOneOf(
-						path.MatchRoot("url"),
-						path.MatchRoot("content")),
+					util.RequiresReplaceUnlessImported(fileSources...),
 				},
 			},
 			"create_parents": schema.BoolAttribute{

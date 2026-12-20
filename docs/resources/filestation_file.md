@@ -19,14 +19,19 @@ Import it by its path, such as `/docker/app/config.yml`. A refresh after the imp
 
 ### Required
 
-- `path` (String) A destination folder path starting with a shared folder to which files can be uploaded.
+- `path` (String) The file's path, starting with its shared folder. Changing it replaces the file.
 
 ### Optional
 
-- `content` (String) The raw file contents to add to the Synology NAS.
+> **NOTE**: [Write-only arguments](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments) are supported in Terraform 1.11 and later.
+
+- `content` (String) The file's content, as text. Exactly one of `content`, `content_base64`, `content_wo` and `url` is required; changing it replaces the file.
+- `content_base64` (String) The file's content, base64-encoded, for content that is not text, such as `filebase64("logo.png")`.
+- `content_wo` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) The file's content, write-only: uploaded when the file is created and when `content_wo_version` changes, and never stored in state. Needs Terraform 1.11 or later.
+- `content_wo_version` (Number) Change this number to upload `content_wo` again, which replaces the file.
 - `create_parents` (Boolean) Create parent folder(s) if none exist.
 - `overwrite` (Boolean) Overwrite the destination file if one exists.
-- `url` (String) A file url to download and add to the Synology NAS.
+- `url` (String) A URL to download the file's content from. It must answer with a success.
 
 ### Read-Only
 

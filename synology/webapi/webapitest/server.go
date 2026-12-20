@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -27,6 +28,8 @@ type Call struct {
 	Params map[string]any
 	// Raw are the parameters exactly as sent.
 	Raw map[string]string
+	// Files are the files uploaded with the call, by form field.
+	Files map[string][]byte
 }
 
 // Handler answers one API method: the "data" of the answer, or a non-zero DSM
@@ -266,7 +269,31 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if err := r.ParseForm(); err != nil {
+	// An upload sends every parameter, and the file, as multipart form
+	// data; any other call as a URL query or form.
+	files := map[string][]byte{}
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+		if err := r.ParseMultipartForm(64 << 20); err != nil {
+			writeError(w, 101)
+			return
+		}
+		for field, headers := range r.MultipartForm.File {
+			for _, h := range headers {
+				f, err := h.Open()
+				if err != nil {
+					writeError(w, 101)
+					return
+				}
+				b, err := io.ReadAll(f)
+				_ = f.Close()
+				if err != nil {
+					writeError(w, 101)
+					return
+				}
+				files[field] = b
+			}
+		}
+	} else if err := r.ParseForm(); err != nil {
 		writeError(w, 101)
 		return
 	}
@@ -276,6 +303,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		Method: r.Form.Get("method"),
 		Params: map[string]any{},
 		Raw:    map[string]string{},
+		Files:  files,
 	}
 	c.Version, _ = strconv.Atoi(r.Form.Get("version"))
 	s.mu.Lock()
