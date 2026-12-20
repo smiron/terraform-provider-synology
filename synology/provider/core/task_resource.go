@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -18,6 +19,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/synology-community/go-synology"
 	"github.com/synology-community/go-synology/pkg/api/core"
@@ -1054,4 +1056,10 @@ func getTaskRequest(data TaskResourceModel) (taskReq core.TaskRequest, err error
 	}
 
 	return taskReq, nil
+}
+
+// ImportID implements resourcewrap.ImportIDer: the resource is imported by
+// its id.
+func (*TaskResource) ImportID(ctx context.Context, state tfsdk.State) (string, diag.Diagnostics) {
+	return util.ImportIDFrom(ctx, state, "id")
 }

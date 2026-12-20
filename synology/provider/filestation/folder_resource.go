@@ -6,15 +6,18 @@ import (
 	"fmt"
 	filepath "path/filepath"
 
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	client "github.com/synology-community/go-synology"
 	"github.com/synology-community/go-synology/pkg/api/filestation"
+	"github.com/synology-community/terraform-provider-synology/synology/util"
 	"github.com/synology-community/terraform-provider-synology/synology/webapi"
 )
 
@@ -336,4 +339,10 @@ func (f *FolderResource) ImportState(
 			continue
 		}
 	}
+}
+
+// ImportID implements resourcewrap.ImportIDer: the resource is imported by
+// its path.
+func (*FolderResource) ImportID(ctx context.Context, state tfsdk.State) (string, diag.Diagnostics) {
+	return util.ImportIDFrom(ctx, state, "path")
 }

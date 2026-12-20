@@ -36,3 +36,12 @@ Import it by its path, such as `/docker/app/config.yml`. A refresh after the imp
 - `md5` (String) The MD5 hash of the file.
 - `modified_time` (String) The time the file was last modified.
 - `real_path` (String) The real path of the folder.
+
+## Import
+
+Import is supported using the following syntax:
+
+```shell
+# Import by the file's path.
+terraform import synology_filestation_file.config /docker/app/config.yml
+```

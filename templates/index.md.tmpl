@@ -125,6 +125,17 @@ The provider refuses changes that would cut it off from DSM in the middle of an 
 - To the account it signs in with (`synology_core_user`): deleting it, renaming it, changing its password, disabling it or giving it an expiry date, and removing it from `administrators`. Make such a change in DSM, or sign the provider in with another administrator account.
 - To DSM's HTTPS port (`synology_settings_login_portal`, or `synology_api_settings` with `SYNO.Core.Web.DSM`), when it is the port the provider connects to. Change the port in DSM, then point `host` at it. When the provider reaches DSM on another port, such as through a reverse proxy, the change is allowed.
 
+## Importing
+
+Every resource that lives on DSM can be imported, with its ID as each resource's page describes. With Terraform 1.12 or later, an `import` block can also name it by its resource identity, which has one attribute, `id`, holding the same import ID:
+
+```hcl
+import {
+  to       = synology_core_share.photo
+  identity = { id = "photo" }
+}
+```
+
 ## One NAS per Resource
 
 Each resource is bound to the NAS it was created on: its private state records a digest of the model and serial number DSM reports (Control Panel > Info Center). Reading, changing or destroying it through a `host` that reaches another NAS fails with "Resource belongs to another NAS", before anything is written. A resource from an earlier version of the provider, or just imported, is bound by its next refresh. Data sources and actions are not bound.

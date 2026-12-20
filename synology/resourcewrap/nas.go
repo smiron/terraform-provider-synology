@@ -1,12 +1,15 @@
-// Package nasbinding binds each resource to the NAS it was created on, so
-// that an endpoint that now reaches another NAS cannot read, change or
-// delete it there.
+// Package resourcewrap adds behaviour every resource of the provider shares,
+// by wrapping it rather than by repeating code in each resource:
 //
-// A resource's private state records a digest of the model and serial number
-// of its NAS. Every operation compares it with the NAS the provider reaches.
-// A resource without a binding, from before this existed or just imported,
-// is bound by its next read.
-package nasbinding
+//   - Binding to its NAS. A resource's private state records a digest of
+//     the model and serial number of its NAS, and every operation compares
+//     it with the NAS the provider reaches, so that an endpoint that now
+//     reaches another NAS cannot read, change or delete the resource there.
+//     A resource without a binding, from before this existed or just
+//     imported, is bound by its next read.
+//   - A resource identity, for a resource that can be imported and says
+//     how its state gives its import ID (ImportIDer).
+package resourcewrap
 
 import (
 	"context"
@@ -23,26 +26,6 @@ const privateKey = "nas"
 
 type binding struct {
 	Digest string `json:"digest"`
-}
-
-// Wrap returns a factory for the resource bound to its NAS. The wrapper
-// implements the optional interfaces the resource implements and no others:
-// the framework tells, for instance, whether a resource can be imported by
-// whether it implements ImportState.
-func Wrap(factory func() resource.Resource) func() resource.Resource {
-	return func() resource.Resource {
-		inner := factory()
-		b := &bound{inner: inner}
-		_, importable := inner.(resource.ResourceWithImportState)
-		_, identity := inner.(resource.ResourceWithIdentity)
-		switch {
-		case importable && identity:
-			return &boundWithIdentity{boundImportable{b}}
-		case importable:
-			return &boundImportable{b}
-		}
-		return b
-	}
 }
 
 type bound struct {

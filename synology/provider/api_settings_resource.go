@@ -19,6 +19,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
 	"github.com/synology-community/go-synology"
@@ -699,4 +700,28 @@ func (r *ApiSettingsResource) ImportState(
 
 	// Read follows: it replaces the values in settings with DSM's.
 	resp.Diagnostics.Append(resp.State.Set(ctx, &model)...)
+}
+
+// ImportID implements resourcewrap.ImportIDer: the API's name, or the JSON
+// import ID with the parameters that pick the settings within it.
+func (*ApiSettingsResource) ImportID(ctx context.Context, state tfsdk.State) (string, diag.Diagnostics) {
+	var m ApiSettingsResourceModel
+	diags := state.Get(ctx, &m)
+	if diags.HasError() {
+		return "", diags
+	}
+	params, err := webapi.ToParams(m.Parameters)
+	if err != nil {
+		diags.AddError("Failed to read parameters", err.Error())
+		return "", diags
+	}
+	if len(params) == 0 {
+		return m.API.ValueString(), diags
+	}
+	b, err := json.Marshal(map[string]any{"api": m.API.ValueString(), "parameters": params})
+	if err != nil {
+		diags.AddError("Failed to encode parameters", err.Error())
+		return "", diags
+	}
+	return string(b), diags
 }

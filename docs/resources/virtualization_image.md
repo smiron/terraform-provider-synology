@@ -36,3 +36,12 @@ Import it by its ID or its name. DSM does not say where an image came from, so t
 
 - `id` (String) The ID of the image.
 - `used_size` (Number) The size of the image in bytes as reported by the server. Changes to this value indicate the image needs replacing.
+
+## Import
+
+Import is supported using the following syntax:
+
+```shell
+# Import by the image's ID, or by its name when no other image has it.
+terraform import synology_virtualization_image.ubuntu ubuntu-24.04.iso
+```

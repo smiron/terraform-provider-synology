@@ -27,13 +27,13 @@ import (
 	"github.com/hashicorp/terraform-plugin-log/tflog"
 	client "github.com/synology-community/go-synology"
 	"github.com/synology-community/go-synology/pkg/api"
-	"github.com/synology-community/terraform-provider-synology/synology/nasbinding"
 	"github.com/synology-community/terraform-provider-synology/synology/provider/container"
 	"github.com/synology-community/terraform-provider-synology/synology/provider/core"
 	"github.com/synology-community/terraform-provider-synology/synology/provider/filestation"
 	"github.com/synology-community/terraform-provider-synology/synology/provider/settings"
 	"github.com/synology-community/terraform-provider-synology/synology/provider/virtualization"
 	"github.com/synology-community/terraform-provider-synology/synology/providerdata"
+	"github.com/synology-community/terraform-provider-synology/synology/resourcewrap"
 	"github.com/synology-community/terraform-provider-synology/synology/webapi"
 )
 
@@ -538,7 +538,7 @@ func (p *SynologyProvider) Resources(ctx context.Context) []func() resource.Reso
 	// hash is computed locally and has no NAS.
 	resp := []func() resource.Resource{NewPasswordResource}
 	for _, f := range onNAS {
-		resp = append(resp, nasbinding.Wrap(f))
+		resp = append(resp, resourcewrap.Wrap(f))
 	}
 	return resp
 }
