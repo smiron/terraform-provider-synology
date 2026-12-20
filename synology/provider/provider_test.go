@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strconv"
 	"testing"
 	"time"
 
@@ -47,7 +48,18 @@ func (l *logConsumer) Accept(logEntry testcontainers.Log) {
 	}
 }
 
+// externalDSMEnvVar opts the acceptance tests into an already-running
+// DSM named by SYNOLOGY_HOST, SYNOLOGY_USER and SYNOLOGY_PASSWORD instead
+// of the docker-compose virtual DSM. It must be set explicitly: CI that
+// sets TF_ACC and has SYNOLOGY_* secrets for a real NAS must not reach it
+// by accident.
+const externalDSMEnvVar = "SYNOLOGY_ACC_EXTERNAL"
+
 func runAcceptanceTests(m *testing.M) int {
+	if external, _ := strconv.ParseBool(os.Getenv(externalDSMEnvVar)); external {
+		return runAgainstExternalDSM(m)
+	}
+
 	// Disable Ryuk reaper to avoid connection issues in local development
 	if err := os.Setenv("TESTCONTAINERS_RYUK_DISABLED", "true"); err != nil {
 		panic(err)
@@ -175,6 +187,59 @@ func runAcceptanceTests(m *testing.M) int {
 		panic(err)
 	}
 
+	return m.Run()
+}
+
+// runAgainstExternalDSM runs the tests against the DSM that SYNOLOGY_*
+// names, such as a Virtual DSM on a Synology NAS. It checks once that it
+// can log in, so a wrong host or password fails the run up front rather
+// than in every test.
+func runAgainstExternalDSM(m *testing.M) int {
+	host := os.Getenv(SYNOLOGY_HOST_ENV_VAR)
+	user := os.Getenv(SYNOLOGY_USER_ENV_VAR)
+	password := os.Getenv(SYNOLOGY_PASSWORD_ENV_VAR)
+	if host == "" || user == "" || password == "" {
+		fmt.Fprintf(
+			os.Stderr,
+			"%s is set, so %s, %s and %s must be set too\n",
+			externalDSMEnvVar,
+			SYNOLOGY_HOST_ENV_VAR,
+			SYNOLOGY_USER_ENV_VAR,
+			SYNOLOGY_PASSWORD_ENV_VAR,
+		)
+		return 1
+	}
+
+	// The provider skips certificate checks unless told otherwise; match it.
+	skipCertCheck := true
+	if v, err := strconv.ParseBool(os.Getenv(SYNOLOGY_SKIP_CERT_CHECK_ENV_VAR)); err == nil {
+		skipCertCheck = v
+	}
+
+	cli, err := client.New(synologyapi.Options{
+		Host:       host,
+		VerifyCert: !skipCertCheck,
+		RetryLimit: 1,
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "external DSM %s: %v\n", host, err)
+		return 1
+	}
+	testClient, ok := cli.(*client.Client)
+	if !ok {
+		fmt.Fprintln(os.Stderr, "external DSM: unexpected client type")
+		return 1
+	}
+	if _, err := testClient.Login(context.Background(), synologyapi.LoginOptions{
+		Username:  user,
+		Password:  password,
+		OTPSecret: os.Getenv(SYNOLOGY_OTP_SECRET_ENV_VAR),
+	}); err != nil {
+		fmt.Fprintf(os.Stderr, "external DSM %s: cannot log in as %s: %v\n", host, user, err)
+		return 1
+	}
+
+	fmt.Fprintf(os.Stderr, "running acceptance tests against external DSM %s as %s\n", host, user)
 	return m.Run()
 }
 
