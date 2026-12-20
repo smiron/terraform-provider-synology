@@ -15,6 +15,8 @@ func Resources() []func() resource.Resource {
 		NewCloudInitResource,
 		NewFolderResource,
 		NewIsoResource,
+		NewSharingLinkResource,
+		NewIsoMountResource,
 	}
 }
 
