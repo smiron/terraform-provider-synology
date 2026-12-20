@@ -15,6 +15,12 @@ import (
 // secretName matches attribute names that hold a secret.
 var secretName = regexp.MustCompile(`(?i)(password|passwd|secret|private_key|token|passphrase|otp)`)
 
+// sharedVersion are write-only values sent again with another one, whose
+// version they share.
+var sharedVersion = map[string]string{
+	"synology_core_notification_webhook.headers_wo": "url_wo_version",
+}
+
 // sensitiveOnly are secrets that cannot be write-only, each with why: they
 // must at least be sensitive.
 var sensitiveOnly = map[string]string{
@@ -103,11 +109,12 @@ func TestSchema_SecretsAreWriteOnly(t *testing.T) {
 					if !f.IsWriteOnly() {
 						problems = append(problems, path+": named _wo, but not write-only")
 					}
-					if _, ok := siblings[name+"_version"]; !ok {
-						problems = append(
-							problems,
-							path+": write-only, but has no "+name+"_version",
-						)
+					version := name + "_version"
+					if shared, ok := sharedVersion[path]; ok {
+						version = shared
+					}
+					if _, ok := siblings[version]; !ok {
+						problems = append(problems, path+": write-only, but has no "+version)
 					}
 				}
 				if !isText(a) || !secretName.MatchString(name) ||

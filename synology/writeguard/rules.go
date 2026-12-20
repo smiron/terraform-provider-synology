@@ -94,9 +94,10 @@ var (
 	}
 )
 
-// nameKeys and idKeys are the keys Learn reads in DSM's replies.
+// nameKeys, pathKeys and idKeys are the keys Learn reads in DSM's replies.
 var (
 	nameKeys = toSet(append(append([]string{"target_name"}, primaryNames...), secondaryNames...))
+	pathKeys = toSet(pathParams)
 	idKeys   = toSet(append([]string{"UUID", "lun_id"}, idParams...))
 )
 
@@ -217,6 +218,25 @@ var overrides = map[string][]check{
 	"SYNO.Core.Certificate.Service set": {
 		{param: "settings", at: "[].id", kind: isID, required: true},
 		{param: "settings", at: "[].service.service", kind: isID, required: true},
+	},
+	// Objects named inside a list of rows.
+	"SYNO.Docker.Image delete": {
+		{param: "images", at: "[].repository", kind: isName, required: true},
+	},
+	"SYNO.Core.AppPriv.Rule set": {
+		{param: "rules", at: "[].entity_name", kind: isName, required: true},
+	},
+	"SYNO.Core.AppPriv.Rule delete": {
+		{param: "rules", at: "[].entity_name", kind: isName, required: true},
+	},
+	"SYNO.Core.BandwidthControl set": {
+		{param: "bandwidths", at: "[].name", kind: isName, required: true},
+	},
+	"SYNO.Finder.FileIndexing.Folder add": {
+		{param: "folder", at: "[].path", kind: isPath, required: true},
+	},
+	"SYNO.Finder.FileIndexing.Folder set": {
+		{param: "folder", at: "[].path", kind: isPath, required: true},
 	},
 	"SYNO.Core.Security.AutoBlock.Rules create": {
 		{param: "ip", kind: isDocAddress, required: true},

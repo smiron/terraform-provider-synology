@@ -83,6 +83,21 @@ func TestCheck(t *testing.T) {
 		{"an application without a prefixed alias", call("SYNO.Core.AppPortal", "set", map[string]string{
 			"id": `"SYNO.SDS.App.FileStation3.Instance"`, "alias": `"files"`,
 		}), `alias "files"`},
+		{"an image named in a row", call("SYNO.Docker.Image", "delete", map[string]string{
+			"images": `[{"repository":"busybox","tags":["1.36"]},{"repository":"nginx","tags":["1"]}]`,
+		}), `images.[].repository "nginx"`},
+		{"an app rule for a test user", call("SYNO.Core.AppPriv.Rule", "set", map[string]string{
+			"rules": `[{"entity_type":"user","entity_name":"tfacc-ana","app_id":"SYNO.FTP"}]`,
+		}), ""},
+		{"an app rule for another user", call("SYNO.Core.AppPriv.Rule", "set", map[string]string{
+			"rules": `[{"entity_type":"user","entity_name":"ana","app_id":"SYNO.FTP"}]`,
+		}), `rules.[].entity_name "ana"`},
+		{"a speed limit row", call("SYNO.Core.BandwidthControl", "set", map[string]string{
+			"bandwidths": `[{"name":"ana","owner_type":"local_user"}]`,
+		}), `bandwidths.[].name "ana"`},
+		{"an indexed folder", call("SYNO.Finder.FileIndexing.Folder", "add", map[string]string{
+			"folder": `[{"path":"/tfacc-share/docs","name":"docs"}]`,
+		}), ""},
 		{"an application with one", call("SYNO.Core.AppPortal", "set", map[string]string{
 			"id": `"SYNO.SDS.App.FileStation3.Instance"`, "alias": `"tfacc-files"`,
 		}), ""},
@@ -151,6 +166,24 @@ func TestLearn_IDsOfPrefixedObjects(t *testing.T) {
 	); err == nil {
 		t.Error("a short id was let through in another API family")
 	}
+	// An object known by its path, such as a sharing link, is the test's
+	// when the path is in a prefixed shared folder.
+	sharing := call("SYNO.FileStation.Sharing", "list", nil)
+	g.Learn(sharing, []byte(`{"success":true,"data":{"links":[
+		{"id":"Lk1","name":"a.txt","path":"/tfacc-share/a.txt"},
+		{"id":"Lk2","name":"b.txt","path":"/media/b.txt"}
+	]}}`))
+	if err := g.Check(
+		call("SYNO.FileStation.Sharing", "delete", map[string]string{"id": `["Lk1"]`}),
+	); err != nil {
+		t.Errorf("the test's link: %v", err)
+	}
+	if err := g.Check(
+		call("SYNO.FileStation.Sharing", "delete", map[string]string{"id": `["Lk2"]`}),
+	); err == nil {
+		t.Error("another link was let through")
+	}
+
 	// A failed reply teaches nothing.
 	g.Learn(
 		list,

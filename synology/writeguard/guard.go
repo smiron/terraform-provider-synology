@@ -168,6 +168,24 @@ func (g *Guard) named(name string) bool {
 
 var volumeSegment = regexp.MustCompile(`^volume[0-9]+$`)
 
+// checkPath says why a NAS path (/share/...) or volume path
+// (/volumeN/share/...) is not inside a shared folder with the prefix, or
+// "" when it is.
+func (g *Guard) checkPath(v string) string {
+	clean := path.Clean(v)
+	if !strings.HasPrefix(v, "/") || clean != strings.TrimSuffix(v, "/") || clean == "/" {
+		return "is not a clean absolute path"
+	}
+	segments := strings.Split(strings.TrimPrefix(clean, "/"), "/")
+	if volumeSegment.MatchString(segments[0]) {
+		segments = segments[1:]
+	}
+	if len(segments) == 0 || !g.named(segments[0]) {
+		return "is not inside a shared folder whose name starts with the prefix"
+	}
+	return ""
+}
+
 // docRanges are the address blocks kept for documentation: no real host is
 // there.
 var docRanges = []netip.Prefix{
@@ -184,17 +202,7 @@ func (g *Guard) verify(api string, ch check, v string) string {
 			return "does not start with the prefix"
 		}
 	case isPath:
-		clean := path.Clean(v)
-		if !strings.HasPrefix(v, "/") || clean != strings.TrimSuffix(v, "/") || clean == "/" {
-			return "is not a clean absolute path"
-		}
-		segments := strings.Split(strings.TrimPrefix(clean, "/"), "/")
-		if volumeSegment.MatchString(segments[0]) {
-			segments = segments[1:]
-		}
-		if len(segments) == 0 || !g.named(segments[0]) {
-			return "is not inside a shared folder whose name starts with the prefix"
-		}
+		return g.checkPath(v)
 	case isID:
 		if !g.wasSeen(api, v) {
 			return "is not the id of an object seen with a prefixed name"
@@ -265,7 +273,13 @@ func (g *Guard) walk(api string, v any, all bool) {
 	case map[string]any:
 		prefixed := all
 		for k, val := range x {
-			if s, ok := val.(string); ok && nameKeys[k] && g.named(s) {
+			s, ok := val.(string)
+			switch {
+			case !ok:
+			case nameKeys[k] && g.named(s):
+				prefixed = true
+			case pathKeys[k] && g.checkPath(s) == "":
+				// An object known by its path, such as a sharing link.
 				prefixed = true
 			}
 		}
