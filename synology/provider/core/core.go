@@ -42,6 +42,9 @@ func Resources() []func() resource.Resource {
 		NewNotificationWebhookResource,
 		NewNotificationRuleTemplateResource,
 		NewNotificationMailResource,
+		NewFTPChrootRulesResource,
+		NewRsyncAccountResource,
+		NewSMBDFSLinksResource,
 	}
 }
 
