@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -132,11 +133,20 @@ func (r *GroupResource) ModifyPlan(
 	resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("id"), name)...)
 }
 
-// get reads one group. The second result is false when it does not exist:
-// DSM then answers success with an empty list and the reason next to it.
+// get reads one group. The second result is false when it does not exist.
+//
+// For a group it does not have, DSM answers success with an empty list and
+// the reason next to it: {"errors":[{"code":3205,"name":...}],"groups":[]}
+// (DSM 7.4.1). Only that reason means the group is gone; an empty list with
+// any other reason, or none, is an error, so that a passing failure cannot
+// remove the group from state.
 func (r *GroupResource) get(ctx context.Context, name string) (groupInfo, bool, error) {
 	var answer struct {
 		Groups []groupInfo `json:"groups"`
+		Errors []struct {
+			Code int    `json:"code"`
+			Name string `json:"name"`
+		} `json:"errors"`
 	}
 	err := webapi.CallInto(ctx, r.client, groupAPI, "get", 1, webapi.Params{"name": name}, &answer)
 	if webapi.IsCode(err, groupNotFound) {
@@ -150,44 +160,57 @@ func (r *GroupResource) get(ctx context.Context, name string) (groupInfo, bool, 
 			return group, true, nil
 		}
 	}
-	return groupInfo{}, false, nil
+	for _, e := range answer.Errors {
+		if e.Code == groupNotFound {
+			return groupInfo{}, false, nil
+		}
+	}
+	return groupInfo{}, false, fmt.Errorf(
+		"%s get returned no group named %q, and not the answer DSM gives for a group it does not have (%d)",
+		groupAPI,
+		name,
+		groupNotFound,
+	)
 }
 
 // settle fills what the plan left unknown from what DSM now has, and reports
 // the attributes where DSM has another value than the plan asked for.
-func (m *GroupResourceModel) settle(info groupInfo) settled {
-	var s settled
-	m.ID = types.StringValue(info.Name)
+func (m *GroupResourceModel) settle(info groupInfo, unmanaged map[string]bool) settled {
+	s := settled{unmanaged: unmanaged}
 	m.GID = types.Int64Value(info.GID)
 	s.str("name", &m.Name, info.Name)
+	// The id is the planned name, which ModifyPlan put in the plan.
+	m.ID = m.Name
 	s.str("description", &m.Description, info.Description)
 	return s
 }
 
-// write calls create or set and returns the group as DSM then has it.
+// write calls create or set and returns the group as DSM then has it. wrote
+// reports whether DSM accepted the call, so that a failure to read it back
+// can still be recorded.
 func (r *GroupResource) write(
 	ctx context.Context,
 	method string,
 	params webapi.Params,
 	name string,
-) (groupInfo, error) {
-	err := webapi.Write(func() error {
+) (info groupInfo, wrote bool, err error) {
+	err = webapi.Write(func() error {
 		_, callErr := webapi.Call(ctx, r.client, groupAPI, method, 1, params)
 		return callErr
 	})
 	if err != nil {
-		return groupInfo{}, err
+		return groupInfo{}, false, err
 	}
 	info, found, err := r.get(ctx, name)
 	if err != nil {
-		return groupInfo{}, err
+		return groupInfo{}, true, err
 	}
 	if !found {
-		return groupInfo{}, fmt.Errorf(
+		return groupInfo{}, true, fmt.Errorf(
 			"%s %s succeeded, but DSM has no group named %q afterwards", groupAPI, method, name,
 		)
 	}
-	return info, nil
+	return info, true, nil
 }
 
 // Create implements resource.Resource.
@@ -225,13 +248,30 @@ func (r *GroupResource) Create(
 	if d := plan.Description.ValueString(); d != "" {
 		params["description"] = d
 	}
-	info, err := r.write(ctx, "create", params, name)
-	if err != nil {
+	info, wrote, err := r.write(ctx, "create", params, name)
+	if err != nil && !wrote {
 		resp.Diagnostics.AddError("Failed to create group", err.Error())
 		return
 	}
+	if err != nil {
+		// The group exists from here on: record it with a warning, as an
+		// error would leave it out of state or mark it tainted.
+		resp.Diagnostics.AddWarning(
+			"Group created, but it could not be read back",
+			err.Error()+". The next plan will read it.",
+		)
+		plan.ID = plan.Name
+		if plan.GID.IsUnknown() {
+			plan.GID = types.Int64Null()
+		}
+		if plan.Description.IsUnknown() {
+			plan.Description = types.StringNull()
+		}
+		resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+		return
+	}
 
-	s := plan.settle(info)
+	s := plan.settle(info, nil)
 	s.warn(&resp.Diagnostics, fmt.Sprintf("group %q", name))
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
@@ -271,25 +311,56 @@ func (r *GroupResource) Update(
 	req resource.UpdateRequest,
 	resp *resource.UpdateResponse,
 ) {
-	var plan, state GroupResourceModel
+	var plan, state, config GroupResourceModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
 	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
 
 	name := plan.Name.ValueString()
-	info, err := r.write(ctx, "set", webapi.Params{
-		"name":        state.Name.ValueString(),
+	original := state.Name.ValueString()
+	current, found, err := r.get(ctx, state.ID.ValueString())
+	if err != nil {
+		resp.Diagnostics.AddError("Failed to read group", err.Error())
+		return
+	}
+	if !found {
+		resp.Diagnostics.AddError(
+			"Group not found",
+			fmt.Sprintf(
+				"DSM no longer has a group named %q. Plan again: the plan will show what to do.",
+				original,
+			),
+		)
+		return
+	}
+
+	// A description configuration leaves out is sent as DSM has it now, not
+	// as state last saw it: DSM's dialog always sends one.
+	unmanaged := unmanagedIn(map[string]attr.Value{"description": config.Description})
+	description := plan.Description.ValueString()
+	if unmanaged["description"] {
+		description = current.Description
+	}
+	info, wrote, err := r.write(ctx, "set", webapi.Params{
+		"name":        original,
 		"new_name":    name,
-		"description": plan.Description.ValueString(),
+		"description": description,
 	}, name)
 	if err != nil {
+		if wrote && name != original {
+			// The rename happened. Recording it keeps the next refresh
+			// from looking for the old name and dropping the resource.
+			resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("name"), plan.Name)...)
+			resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), plan.Name)...)
+		}
 		resp.Diagnostics.AddError("Failed to update group", err.Error())
 		return
 	}
 
-	s := plan.settle(info)
+	s := plan.settle(info, unmanaged)
 	s.warn(&resp.Diagnostics, fmt.Sprintf("group %q", name))
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }

@@ -62,6 +62,9 @@ func TestUpdate_WritesEnableToState(t *testing.T) {
 		Enable: types.BoolValue(true),
 		Run:    types.BoolValue(false),
 		When:   types.StringValue("apply"),
+		// With no schedule, Update reads DSM's: give one, as this test
+		// is about enable and has no DSM to read.
+		Schedule: types.StringValue("0 3 * * *"),
 	}
 	planned := prior
 	planned.Enable = types.BoolValue(false)

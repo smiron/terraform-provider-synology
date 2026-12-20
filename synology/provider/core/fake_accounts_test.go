@@ -40,6 +40,9 @@ type fakeAccounts struct {
 	passwords map[string]string
 	nextID    int64
 	failReads bool
+	// rejectAdditional names a field this DSM does not know: asked for it,
+	// the fake answers 3106 "no such user", as DSM 7.4.1 does.
+	rejectAdditional string
 	// stuck makes set_by_user_group answer success and change nothing.
 	stuck bool
 }
@@ -120,7 +123,7 @@ func (f *fakeAccounts) userGet(c webapitest.Call) (any, int) {
 	}
 	if additional, ok := names(c.Params["additional"]); ok {
 		for _, a := range additional {
-			if !slices.Contains(knownUserAdditional, a) {
+			if !slices.Contains(knownUserAdditional, a) || a == f.rejectAdditional {
 				return nil, 3106
 			}
 		}

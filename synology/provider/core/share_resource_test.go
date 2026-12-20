@@ -20,9 +20,12 @@ import (
 
 const shareAPI = "SYNO.Core.Share"
 
-// fakeShares behaves like SYNO.Core.Share: 402 for a shared folder that does
-// not exist, a "set" that changes only the fields it is given, and a rename
-// when shareinfo.name differs from shareinfo.name_org.
+// fakeShares behaves like SYNO.Core.Share as DSM's own dialogs use it: 402
+// for a shared folder that does not exist, and a "set" that names the shared
+// folder by its current name at the top level, changes only the fields it is
+// given, renames it when shareinfo.name differs, and carries the encryption
+// state. The fake refuses a set without it, and any change to it: the
+// provider must never encrypt or decrypt a shared folder.
 type fakeShares struct {
 	mu     sync.Mutex
 	shares map[string]map[string]any
@@ -80,7 +83,7 @@ func (f *fakeShares) merge(into map[string]any, info map[string]any) {
 			continue
 		}
 		switch field {
-		case "name_org":
+		case "name_org", "encryption", "enc_passwd":
 		case "share_quota":
 			into["quota_value"] = value
 		default:
@@ -113,10 +116,17 @@ func (f *fakeShares) set(c webapitest.Call) (any, int) {
 	if !ok {
 		return nil, 114
 	}
-	original := fmt.Sprint(info["name_org"])
+	original := fmt.Sprint(c.Params["name"])
 	share, exists := f.shares[original]
 	if !exists {
 		return nil, 402
+	}
+	encrypted, sent := info["encryption"].(bool)
+	if !sent || info["enc_passwd"] != "" {
+		return nil, 114
+	}
+	if encrypted != (fmt.Sprint(share["encryption"]) != "0") {
+		return nil, 3399
 	}
 	delete(f.shares, original)
 	f.merge(share, info)
@@ -285,12 +295,19 @@ func TestShare_CreateUpdateRename(t *testing.T) {
 					if err != nil {
 						return err
 					}
-					if info["name"] != "photos" || info["name_org"] != "photo" {
-						return fmt.Errorf(
-							"rename: have name=%v name_org=%v",
-							info["name"],
-							info["name_org"],
-						)
+					// As DSM's edit dialog: the current name at the top
+					// level, the new one in shareinfo, and the encryption
+					// state as it is.
+					calls := s.Calls(shareAPI, "set")
+					if top := calls[len(calls)-1].Raw["name"]; top != `"photo"` {
+						return fmt.Errorf("rename: top-level name\nhave: %s\nwant: \"photo\"", top)
+					}
+					if info["name"] != "photos" || info["encryption"] != false ||
+						info["enc_passwd"] != "" {
+						return fmt.Errorf("rename: have shareinfo %v", info)
+					}
+					if _, sent := info["name_org"]; sent {
+						return fmt.Errorf("rename: name_org sent, which DSM's edit dialog does not")
 					}
 					if names := f.names(); len(names) != 1 || names[0] != "photos" {
 						return fmt.Errorf("DSM shares\nhave: %v\nwant: [photos]", names)

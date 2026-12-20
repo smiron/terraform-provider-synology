@@ -6,6 +6,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -267,11 +268,14 @@ func (m *ShareResourceModel) apply(info shareInfo) {
 }
 
 // settle fills what the plan left unknown from what DSM now has, and reports
-// the attributes where DSM has another value than the plan asked for.
-func (m *ShareResourceModel) settle(info shareInfo) settled {
-	var s settled
-	m.ID = types.StringValue(info.Name)
+// the attributes where DSM has another value than the plan asked for, except
+// those in unmanaged.
+func (m *ShareResourceModel) settle(info shareInfo, unmanaged map[string]bool) settled {
+	s := settled{unmanaged: unmanaged}
 	s.str("name", &m.Name, info.Name)
+	// The id is the planned name, which ModifyPlan put in the plan: DSM
+	// returning the name in another form must not change it.
+	m.ID = m.Name
 	s.str("volume", &m.Volume, info.VolPath)
 	s.str("description", &m.Description, info.Desc)
 	s.boolean("hidden", &m.Hidden, info.Hidden)
@@ -304,16 +308,81 @@ func (r *ShareResource) ModifyPlan(
 	resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("id"), name)...)
 }
 
+// unmanaged names the attributes configuration leaves out.
+func (m ShareResourceModel) unmanaged() map[string]bool {
+	return unmanagedIn(map[string]attr.Value{
+		"description":            m.Description,
+		"hidden":                 m.Hidden,
+		"hide_unreadable":        m.HideUnreadable,
+		"recycle_bin":            m.RecycleBin,
+		"recycle_bin_admin_only": m.RecycleBinAdminOnly,
+		"data_checksum":          m.DataChecksum,
+		"compression":            m.Compression,
+		"quota_mb":               m.QuotaMB,
+	})
+}
+
+// toSend is the plan as it is written to DSM. An attribute configuration
+// leaves out carries the value from state in the plan, which DSM may have
+// changed since; sending it would undo that change. So it is not sent, or,
+// for the description, which DSM's dialog always sends, is sent as DSM has
+// it now.
+func (m ShareResourceModel) toSend(
+	unmanaged map[string]bool,
+	current shareInfo,
+) ShareResourceModel {
+	send := m
+	if unmanaged["description"] {
+		send.Description = types.StringValue(current.Desc)
+	}
+	for name, v := range map[string]*types.Bool{
+		"hidden":                 &send.Hidden,
+		"hide_unreadable":        &send.HideUnreadable,
+		"recycle_bin":            &send.RecycleBin,
+		"recycle_bin_admin_only": &send.RecycleBinAdminOnly,
+		"data_checksum":          &send.DataChecksum,
+		"compression":            &send.Compression,
+	} {
+		if unmanaged[name] {
+			*v = types.BoolNull()
+		}
+	}
+	if unmanaged["quota_mb"] {
+		send.QuotaMB = types.Int64Null()
+	}
+	return send
+}
+
+// clearUnknowns turns what the plan left unknown into null, for a state saved
+// when DSM could not be read after a write.
+func (m *ShareResourceModel) clearUnknowns() {
+	if m.Description.IsUnknown() {
+		m.Description = types.StringNull()
+	}
+	for _, v := range []*types.Bool{
+		&m.Hidden, &m.HideUnreadable, &m.RecycleBin, &m.RecycleBinAdminOnly,
+		&m.DataChecksum, &m.Compression, &m.Encrypted,
+	} {
+		if v.IsUnknown() {
+			*v = types.BoolNull()
+		}
+	}
+	if m.QuotaMB.IsUnknown() {
+		m.QuotaMB = types.Int64Null()
+	}
+	if m.UUID.IsUnknown() {
+		m.UUID = types.StringNull()
+	}
+}
+
 // shareinfo builds the "shareinfo" parameter of a create or a set, as DSM's
 // own dialog does: name, volume and description always, each other field only
 // when it is set, so that a field left out of configuration is left alone.
-// original is the name the shared folder has now, empty for a new one.
-func (m ShareResourceModel) shareinfo(original string) map[string]any {
+func (m ShareResourceModel) shareinfo() map[string]any {
 	info := map[string]any{
 		"name":     m.Name.ValueString(),
 		"vol_path": m.Volume.ValueString(),
 		"desc":     m.Description.ValueString(),
-		"name_org": original,
 	}
 	for name, value := range map[string]types.Bool{
 		"hidden":                 m.Hidden,
@@ -334,36 +403,51 @@ func (m ShareResourceModel) shareinfo(original string) map[string]any {
 }
 
 // write creates or changes a shared folder and returns it as DSM then has it.
+// wrote reports whether DSM accepted the write, so that a failure to read it
+// back can still be recorded.
+//
+// The parameters are those of DSM's own dialogs. Creating names the new
+// shared folder at the top level and leaves name_org empty. Editing names it
+// by its current name, puts the new name in shareinfo, and always says
+// whether it is encrypted, with an empty password when that does not change:
+// current is the shared folder as DSM has it before the edit.
 func (r *ShareResource) write(
 	ctx context.Context,
 	method string,
 	m ShareResourceModel,
 	original string,
-) (shareInfo, error) {
+	current shareInfo,
+) (info shareInfo, wrote bool, err error) {
 	name := m.Name.ValueString()
-	err := webapi.Write(func() error {
-		_, callErr := webapi.Call(ctx, r.client, shareAPI, method, 1, webapi.Params{
-			"name":      name,
-			"shareinfo": m.shareinfo(original),
-		})
+	shareinfo := m.shareinfo()
+	params := webapi.Params{"shareinfo": shareinfo}
+	if method == "create" {
+		params["name"] = name
+		shareinfo["name_org"] = ""
+	} else {
+		params["name"] = original
+		shareinfo["encryption"] = current.Encryption != 0
+		shareinfo["enc_passwd"] = ""
+	}
+
+	err = webapi.Write(func() error {
+		_, callErr := webapi.Call(ctx, r.client, shareAPI, method, 1, params)
 		return callErr
 	})
 	if err != nil {
-		return shareInfo{}, err
+		return shareInfo{}, false, err
 	}
 	info, found, err := r.get(ctx, name)
 	if err != nil {
-		return shareInfo{}, err
+		return shareInfo{}, true, err
 	}
 	if !found {
-		return shareInfo{}, fmt.Errorf(
+		return shareInfo{}, true, fmt.Errorf(
 			"%s %s succeeded, but DSM has no shared folder named %q afterwards",
-			shareAPI,
-			method,
-			name,
+			shareAPI, method, name,
 		)
 	}
-	return info, nil
+	return info, true, nil
 }
 
 // Create implements resource.Resource.
@@ -395,13 +479,26 @@ func (r *ShareResource) Create(
 		return
 	}
 
-	info, err := r.write(ctx, "create", plan, "")
-	if err != nil {
+	info, wrote, err := r.write(ctx, "create", plan, "", shareInfo{})
+	if err != nil && !wrote {
 		resp.Diagnostics.AddError("Failed to create shared folder", err.Error())
 		return
 	}
+	if err != nil {
+		// The shared folder exists from here on. An error would leave it
+		// out of state, or mark it tainted, and the next apply would try
+		// to create it again or to replace it: record it with a warning.
+		resp.Diagnostics.AddWarning(
+			"Shared folder created, but it could not be read back",
+			err.Error()+". The next plan will read it.",
+		)
+		plan.ID = plan.Name
+		plan.clearUnknowns()
+		resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+		return
+	}
 
-	s := plan.settle(info)
+	s := plan.settle(info, nil)
 	s.warn(&resp.Diagnostics, fmt.Sprintf("shared folder %q", name))
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
@@ -457,9 +554,10 @@ func (r *ShareResource) Update(
 	req resource.UpdateRequest,
 	resp *resource.UpdateResponse,
 ) {
-	var plan, state ShareResourceModel
+	var plan, state, config ShareResourceModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
 	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -480,12 +578,37 @@ func (r *ShareResource) Update(
 	}
 
 	if plan.changed(state) {
-		info, err := r.write(ctx, "set", plan, state.Name.ValueString())
+		original := state.Name.ValueString()
+		current, found, err := r.get(ctx, state.ID.ValueString())
 		if err != nil {
+			resp.Diagnostics.AddError("Failed to read shared folder", err.Error())
+			return
+		}
+		if !found {
+			resp.Diagnostics.AddError(
+				"Shared folder not found",
+				fmt.Sprintf(
+					"DSM no longer has a shared folder named %q. Plan again: the plan will show what to do.",
+					original,
+				),
+			)
+			return
+		}
+
+		unmanaged := config.unmanaged()
+		info, wrote, err := r.write(ctx, "set", plan.toSend(unmanaged, current), original, current)
+		if err != nil {
+			if wrote && plan.Name.ValueString() != original {
+				// The rename happened. Recording it keeps the next refresh
+				// from looking for the old name and dropping the resource.
+				resp.Diagnostics.Append(
+					resp.State.SetAttribute(ctx, path.Root("name"), plan.Name)...)
+				resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), plan.Name)...)
+			}
 			resp.Diagnostics.AddError("Failed to update shared folder", err.Error())
 			return
 		}
-		s := plan.settle(info)
+		s := plan.settle(info, unmanaged)
 		s.warn(&resp.Diagnostics, fmt.Sprintf("shared folder %q", plan.Name.ValueString()))
 	}
 

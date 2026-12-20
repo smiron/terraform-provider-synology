@@ -9,6 +9,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/setvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -203,6 +204,7 @@ The password is write-only: it is sent to DSM and never stored in state, so it n
 				Optional:    true,
 				Computed:    true,
 				Validators: []validator.Set{
+					setvalidator.NoNullValues(),
 					setvalidator.ValueStringsAre(
 						stringvalidator.LengthAtLeast(1),
 						stringvalidator.NoneOf(defaultGroup),
@@ -284,15 +286,44 @@ func (r *UserResource) get(ctx context.Context, name string) (userInfo, bool, er
 		"additional": userAdditional,
 	}, &answer)
 	if webapi.IsCode(err, userNotFound) {
+		return r.confirmMissing(ctx, name)
+	}
+	if err != nil {
+		return userInfo{}, false, err
+	}
+	if len(answer.Users) == 0 {
+		return r.confirmMissing(ctx, name)
+	}
+	return answer.Users[0], true, nil
+}
+
+// confirmMissing checks a "no such user" answer. DSM gives the same answer,
+// 3106, when the user exists and the "additional" list names a field this DSM
+// does not know (checked on DSM 7.4.1), so the user is looked up again
+// without the list. Only that answer can say the user is gone: taking the
+// first for it would remove every user from state on such a DSM.
+func (r *UserResource) confirmMissing(ctx context.Context, name string) (userInfo, bool, error) {
+	var answer struct {
+		Users []userInfo `json:"users"`
+	}
+	err := webapi.CallInto(ctx, r.client, userAPI, "get", 1, webapi.Params{"name": name}, &answer)
+	if webapi.IsCode(err, userNotFound) {
 		return userInfo{}, false, nil
 	}
 	if err != nil {
 		return userInfo{}, false, err
 	}
 	if len(answer.Users) == 0 {
-		return userInfo{}, false, nil
+		return userInfo{}, false, fmt.Errorf(
+			"%s get answered with no user for %q and no reason", userAPI, name,
+		)
 	}
-	return answer.Users[0], true, nil
+	return userInfo{}, false, fmt.Errorf(
+		"DSM has the user %q but refuses to return its fields %v, answering as if it did not exist. "+
+			"This DSM version may not have one of those fields; please report it with the DSM version",
+		name,
+		userAdditional,
+	)
 }
 
 // groups returns the groups a user belongs to other than the default one,
@@ -332,14 +363,19 @@ func stringSet(values []string) types.Set {
 	return set
 }
 
-func setStrings(ctx context.Context, set types.Set) []string {
+func setStrings(ctx context.Context, set types.Set) ([]string, error) {
 	var out []string
 	if set.IsNull() || set.IsUnknown() {
-		return out
+		return out, nil
 	}
-	_ = set.ElementsAs(ctx, &out, false)
+	// A null or unknown element cannot be read as a group name. Ignoring
+	// the error here once turned a set with a null in it into an empty set,
+	// which removed the user from every group.
+	if diags := set.ElementsAs(ctx, &out, false); diags.HasError() {
+		return nil, fmt.Errorf("groups has an element that is not a group name: %s", diags)
+	}
 	sort.Strings(out)
-	return out
+	return out, nil
 }
 
 // sameExpiryDate keeps the stored "expired" value when configuration names the
@@ -400,26 +436,74 @@ func (m *UserResourceModel) apply(info userInfo, groups []string) {
 
 // settle fills what the plan left unknown from what DSM now has, and reports
 // the attributes where DSM has another value than the plan asked for.
-func (m *UserResourceModel) settle(info userInfo, groups []string) settled {
-	var s settled
-	m.ID = types.StringValue(info.Name)
+func (m *UserResourceModel) settle(
+	info userInfo,
+	groups []string,
+	unmanaged map[string]bool,
+) settled {
+	s := settled{unmanaged: unmanaged}
 	m.UID = types.Int64Value(info.UID)
 	s.str("name", &m.Name, info.Name)
+	// The id is the planned name, which ModifyPlan put in the plan: DSM
+	// returning the name in another form must not change it.
+	m.ID = m.Name
 	s.str("description", &m.Description, info.Description)
 	s.str("email", &m.Email, info.Email)
 	if m.Expired.IsUnknown() || m.Expired.IsNull() {
 		m.Expired = types.StringValue(info.Expired)
-	} else if canonicalExpiry(m.Expired.ValueString()) != canonicalExpiry(info.Expired) {
+	} else if !s.keep("expired") &&
+		canonicalExpiry(m.Expired.ValueString()) != canonicalExpiry(info.Expired) {
 		s.differing = append(s.differing, "expired")
 	}
 	s.boolean("cannot_change_password", &m.CannotChangePassword, info.CannotChgPasswd)
 	s.boolean("password_never_expires", &m.PasswordNeverExpires, info.PasswdNeverExpire)
 	if m.Groups.IsUnknown() || m.Groups.IsNull() {
 		m.Groups = stringSet(groups)
-	} else if !m.Groups.Equal(stringSet(groups)) {
+	} else if !s.keep("groups") && !m.Groups.Equal(stringSet(groups)) {
 		s.differing = append(s.differing, "groups")
 	}
 	return s
+}
+
+// unmanaged names the attributes configuration leaves out.
+func (m UserResourceModel) unmanaged() map[string]bool {
+	return unmanagedIn(map[string]attr.Value{
+		"description":            m.Description,
+		"email":                  m.Email,
+		"expired":                m.Expired,
+		"cannot_change_password": m.CannotChangePassword,
+		"password_never_expires": m.PasswordNeverExpires,
+		"groups":                 m.Groups,
+	})
+}
+
+// toSend is the plan as it is written to DSM. An attribute configuration
+// leaves out carries the value from state in the plan, which DSM may have
+// changed since: sending it would undo that change, re-enabling an account an
+// administrator had just disabled. So the fields DSM's dialog always sends
+// take DSM's current values, and the rest are not sent: the password expiry
+// exemption is left out, and membership is not synced.
+func (m UserResourceModel) toSend(unmanaged map[string]bool, current userInfo) UserResourceModel {
+	send := m
+	if unmanaged["description"] {
+		send.Description = types.StringValue(current.Description)
+	}
+	if unmanaged["email"] {
+		send.Email = types.StringValue(current.Email)
+	}
+	if unmanaged["expired"] {
+		send.Expired = types.StringValue(current.Expired)
+	}
+	if unmanaged["cannot_change_password"] {
+		send.CannotChangePassword = types.BoolValue(current.CannotChgPasswd)
+	}
+	if unmanaged["password_never_expires"] {
+		send.PasswordNeverExpires = types.BoolNull()
+	}
+	if unmanaged["groups"] {
+		send.Groups = types.SetNull(types.StringType)
+	}
+	return send
 }
 
 // clearUnknowns turns what the plan left unknown into null, for a state saved
@@ -470,6 +554,10 @@ func (r *UserResource) syncGroups(ctx context.Context, name string, want types.S
 	if want.IsNull() || want.IsUnknown() {
 		return nil
 	}
+	wantedList, err := setStrings(ctx, want)
+	if err != nil {
+		return err
+	}
 	current, err := r.groups(ctx, name)
 	if err != nil {
 		return err
@@ -480,7 +568,7 @@ func (r *UserResource) syncGroups(ctx context.Context, name string, want types.S
 	}
 	wanted := map[string]bool{}
 	join := []string{}
-	for _, group := range setStrings(ctx, want) {
+	for _, group := range wantedList {
 		wanted[group] = true
 		if !has[group] {
 			join = append(join, group)
@@ -598,7 +686,7 @@ func (r *UserResource) Create(
 		return
 	}
 
-	s := plan.settle(info, groups)
+	s := plan.settle(info, groups, nil)
 	s.warn(&resp.Diagnostics, fmt.Sprintf("user %q", name))
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
@@ -652,22 +740,43 @@ func (r *UserResource) Update(
 	req resource.UpdateRequest,
 	resp *resource.UpdateResponse,
 ) {
-	var plan, state UserResourceModel
+	var plan, state, config UserResourceModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
 	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
-	var password types.String
-	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("password_wo"), &password)...)
+	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	// Write-only values exist only in configuration.
+	password := config.PasswordWO
 
 	name := plan.Name.ValueString()
+	original := state.Name.ValueString()
 	// A changed version number is the request to send the password again.
 	sendPassword := !password.IsNull() && !plan.PasswordWOVersion.Equal(state.PasswordWOVersion)
 
+	current, found, err := r.get(ctx, state.ID.ValueString())
+	if err != nil {
+		resp.Diagnostics.AddError("Failed to read user", err.Error())
+		return
+	}
+	if !found {
+		resp.Diagnostics.AddError(
+			"User not found",
+			fmt.Sprintf(
+				"DSM no longer has a user named %q. Plan again: the plan will show what to do.",
+				original,
+			),
+		)
+		return
+	}
+	unmanaged := config.unmanaged()
+	send := plan.toSend(unmanaged, current)
+
+	renamed := false
 	if plan.changed(state) || sendPassword {
-		params := plan.params()
-		params["name"] = state.Name.ValueString()
+		params := send.params()
+		params["name"] = original
 		params["new_name"] = name
 		if sendPassword {
 			params["password"] = password.ValueString()
@@ -680,19 +789,31 @@ func (r *UserResource) Update(
 			resp.Diagnostics.AddError("Failed to update user", err.Error())
 			return
 		}
+		renamed = name != original
 	}
 
-	if err := r.syncGroups(ctx, name, plan.Groups); err != nil {
-		resp.Diagnostics.AddError("Failed to set the user's groups", err.Error())
+	// fail records a rename that has already happened before reporting a
+	// later failure. Without it, state keeps the old name, the next refresh
+	// finds no such user and drops the resource, and the plan proposes to
+	// create a user that exists.
+	fail := func(summary string, err error) {
+		if renamed {
+			resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("name"), plan.Name)...)
+			resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), plan.Name)...)
+		}
+		resp.Diagnostics.AddError(summary, err.Error())
+	}
+	if err := r.syncGroups(ctx, name, send.Groups); err != nil {
+		fail("Failed to set the user's groups", err)
 		return
 	}
 	info, groups, err := r.refresh(ctx, name)
 	if err != nil {
-		resp.Diagnostics.AddError("Failed to read user", err.Error())
+		fail("Failed to read user", err)
 		return
 	}
 
-	s := plan.settle(info, groups)
+	s := plan.settle(info, groups, unmanaged)
 	s.warn(&resp.Diagnostics, fmt.Sprintf("user %q", name))
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }

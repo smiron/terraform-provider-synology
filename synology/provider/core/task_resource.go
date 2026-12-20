@@ -16,6 +16,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/synology-community/go-synology"
@@ -130,6 +131,11 @@ func (p *TaskResource) Create(
 	}
 
 	data.ID = types.Int64PointerValue(res.ID)
+	// Left out of configuration, the schedule was planned as unknown and the
+	// task was given a single run today, which has no cron expression.
+	if data.Schedule.IsUnknown() {
+		data.Schedule = types.StringNull()
+	}
 	// Save data into Terraform state
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 	if resp.Diagnostics.HasError() {
@@ -167,6 +173,34 @@ func (p *TaskResource) Update(
 	}
 
 	taskReq.ID = state.ID.ValueInt64Pointer()
+
+	// With no schedule in configuration, getTaskRequest makes a single run
+	// today, and sending that would replace whatever schedule DSM has on
+	// every change to the task. The schedule is not managed then: send DSM's
+	// own back, as its dialog does.
+	if !hasSchedule(plan.Schedule) {
+		d, found, err := p.detail(ctx, state.ID.ValueInt64())
+		if err != nil {
+			resp.Diagnostics.AddError("Failed to read task", err.Error())
+			return
+		}
+		if !found {
+			resp.Diagnostics.AddError(
+				"Task not found",
+				fmt.Sprintf(
+					"DSM no longer has task %d. Plan again: the plan will show what to do.",
+					state.ID.ValueInt64(),
+				),
+			)
+			return
+		}
+		if d.Schedule != nil {
+			taskReq.Schedule = *d.Schedule
+		}
+		if plan.Schedule.IsUnknown() {
+			plan.Schedule = refreshedSchedule(types.StringNull(), taskReq.Schedule)
+		}
+	}
 
 	var taskUpdate func(ctx context.Context, req core.TaskRequest) (*core.TaskResult, error)
 	if taskReq.Owner == "root" {
@@ -309,8 +343,11 @@ func (p *TaskResource) Schema(
 					"`30 */6 * * *`) becomes DSM's repeat_min/repeat_hour. Schedules DSM cannot " +
 					"represent are rejected rather than silently mis-stored: day-of-month or month " +
 					"restrictions, bounded windows (`0 9-17 * * *`), and unevenly spaced lists " +
-					"(`0,7,30`).",
+					"(`0,7,30`). Left out, the schedule is not managed: a new task runs once, " +
+					"today, and an existing one keeps the schedule DSM has, which is read back " +
+					"as an expression where cron can say it.",
 				Optional: true,
+				Computed: true,
 				Validators: []validator.String{
 					stringvalidator.RegexMatches(
 						regexp.MustCompile(
@@ -320,6 +357,7 @@ func (p *TaskResource) Schema(
 					),
 				},
 				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
 					sameScheduleInAnotherSpelling{},
 				},
 			},
@@ -567,6 +605,15 @@ func sameSchedule(a, b core.TaskSchedule) bool {
 		a.RepeatHour != b.RepeatHour || a.RepeatMin != b.RepeatMin {
 		return false
 	}
+	if windowed(a) != windowed(b) {
+		return false
+	}
+	if windowed(a) && (a.LastWorkHour == nil) != (b.LastWorkHour == nil) {
+		return false
+	}
+	if windowed(a) && a.LastWorkHour != nil && *a.LastWorkHour != *b.LastWorkHour {
+		return false
+	}
 	if a.RepeatDate != dsmRepeatWeekly {
 		return true
 	}
@@ -600,6 +647,12 @@ func sameWeekDays(a, b string) bool {
 // parseSchedule turns back into it. It reports false for a schedule that has
 // none: one that does not repeat daily or weekly.
 func cronFromSchedule(s core.TaskSchedule) (string, bool) {
+	// Rendering a window as an interval would describe a schedule that runs
+	// all day: an import would show no change, and the next update would
+	// send the all-day schedule and lose the window.
+	if windowed(s) {
+		return "", false
+	}
 	var dow string
 	switch s.RepeatDate {
 	case dsmRepeatDaily:
@@ -781,6 +834,7 @@ func parseSchedule(c string) (res core.TaskSchedule, err error) {
 		if t.DateType == 0 && t.RepeatDate == 0 {
 			t.RepeatDate = dsmRepeatDaily
 		}
+		t.LastWorkHour = endOfDay(t)
 		return t, nil
 	}
 
@@ -845,7 +899,50 @@ func parseSchedule(c string) (res core.TaskSchedule, err error) {
 		t.WeekDay = weekDayString(weekDays)
 	}
 
+	t.LastWorkHour = endOfDay(t)
 	return t, nil
+}
+
+// naturalEnd is the last hour in which a schedule runs when its interval
+// repeats to the end of the day: 23 for a minute interval, the last hour an
+// hour interval reaches, and the start hour for a schedule that does not
+// repeat.
+func naturalEnd(s core.TaskSchedule) int64 {
+	switch {
+	case s.RepeatMin > 0:
+		return 23
+	case s.RepeatHour > 0:
+		return s.Hour + (23-s.Hour)/s.RepeatHour*s.RepeatHour
+	default:
+		return s.Hour
+	}
+}
+
+// endOfDay is DSM's last_work_hour for a schedule that runs to the end of the
+// day. It is sent explicitly, as DSM's own dialog does, so that what DSM
+// stores can be told from a window that stops earlier.
+func endOfDay(s core.TaskSchedule) *int64 {
+	end := naturalEnd(s)
+	return &end
+}
+
+// windowed reports whether a repeating schedule runs only part of the day:
+// it stops before its interval reaches the end of the day (DSM's "last run
+// time"), or a minute interval starts after midnight. Cron cannot say either
+// with an interval, and parseSchedule rejects both.
+func windowed(s core.TaskSchedule) bool {
+	if s.RepeatMin == 0 && s.RepeatHour == 0 {
+		return false
+	}
+	if s.RepeatMin > 0 && s.Hour != 0 {
+		return true
+	}
+	return s.LastWorkHour != nil && *s.LastWorkHour < naturalEnd(s)
+}
+
+// hasSchedule reports whether configuration gives a schedule.
+func hasSchedule(v types.String) bool {
+	return !v.IsNull() && !v.IsUnknown() && v.ValueString() != ""
 }
 
 func getTaskRequest(data TaskResourceModel) (taskReq core.TaskRequest, err error) {
