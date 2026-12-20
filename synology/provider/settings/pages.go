@@ -1086,6 +1086,27 @@ var pages = []page{
 			},
 		},
 	},
+	// --- Notification --------------------------------------------------------
+	{
+		name:  "notification_variables",
+		where: "Control Panel > Notification > Advanced > Variables",
+		about: "The values DSM puts into its notification messages. E-mail delivery is " +
+			"`synology_core_notification_mail`.",
+		api:     "SYNO.Core.Notification.Advance.Variables",
+		version: 1,
+		fields: []field{
+			{
+				"company_name",
+				"The name messages give this NAS or its owner.",
+				textOf("company_name"),
+			},
+			{
+				"url",
+				"The address messages link to, such as `https://nas.example.com:5001`; empty for none.",
+				textOf("http_url"),
+			},
+		},
+	},
 }
 
 // smbProtocols are the codes of DSM's SMB protocol lists.

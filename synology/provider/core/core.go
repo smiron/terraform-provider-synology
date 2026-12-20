@@ -39,6 +39,9 @@ func Resources() []func() resource.Resource {
 		NewDoSProtectionResource,
 		NewAutoBlockEntryResource,
 		NewSecurityAdvisorAlertResource,
+		NewNotificationWebhookResource,
+		NewNotificationRuleTemplateResource,
+		NewNotificationMailResource,
 	}
 }
 
