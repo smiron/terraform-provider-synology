@@ -27,6 +27,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-log/tflog"
 	client "github.com/synology-community/go-synology"
 	"github.com/synology-community/go-synology/pkg/api"
+	"github.com/synology-community/terraform-provider-synology/synology/nasbinding"
 	"github.com/synology-community/terraform-provider-synology/synology/provider/container"
 	"github.com/synology-community/terraform-provider-synology/synology/provider/core"
 	"github.com/synology-community/terraform-provider-synology/synology/provider/filestation"
@@ -45,6 +46,7 @@ const (
 	SYNOLOGY_CA_FILE_ENV_VAR         = "SYNOLOGY_CA_FILE"
 	SYNOLOGY_ALLOW_SCRIPT_TASKS      = "SYNOLOGY_ALLOW_SCRIPT_TASKS"
 	SYNOLOGY_ALLOW_ROOT_TASKS        = "SYNOLOGY_ALLOW_ROOT_TASKS"
+	SYNOLOGY_ALLOW_NAS_REBIND        = "SYNOLOGY_ALLOW_NAS_REBIND"
 	SYNOLOGY_TLS_SPKI_SHA256_ENV_VAR = "SYNOLOGY_TLS_SPKI_SHA256"    // comma-separated
 	SYNOLOGY_SESSION_CACHE_MODE      = "SYNOLOGY_SESSION_CACHE"      // auto | keyring | file | memory | off
 	SYNOLOGY_SESSION_CACHE_PATH      = "SYNOLOGY_SESSION_CACHE_PATH" // when mode=file
@@ -76,6 +78,7 @@ type SynologyProviderModel struct {
 
 	AllowScriptTasks types.Bool `tfsdk:"allow_script_tasks"`
 	AllowRootTasks   types.Bool `tfsdk:"allow_root_tasks"`
+	AllowNASRebind   types.Bool `tfsdk:"allow_nas_rebind"`
 }
 
 var (
@@ -238,6 +241,14 @@ func (p *SynologyProvider) Schema(
 					"environment variable.",
 				Optional: true,
 			},
+			"allow_nas_rebind": schema.BoolAttribute{
+				MarkdownDescription: "Let a refresh bind each resource to the NAS the provider now reaches. Every resource " +
+					"is bound to the NAS it was created on, by a digest of the model and serial number DSM reports, " +
+					"and refused through an endpoint that reaches another. After replacing or restoring the NAS, set " +
+					"this for one `terraform apply` that refreshes, then remove it. Can be specified with the " +
+					"`SYNOLOGY_ALLOW_NAS_REBIND` environment variable.",
+				Optional: true,
+			},
 			"session_cache": schema.SingleNestedAttribute{
 				MarkdownDescription: "Session cache configuration. Supports caching Synology DSM sessions to reduce login frequency.",
 				Optional:            true,
@@ -302,6 +313,9 @@ func (p *SynologyProvider) Configure(
 	}
 	if options.AllowRootTasks, optErr = strictBool(data.AllowRootTasks, SYNOLOGY_ALLOW_ROOT_TASKS); optErr != nil {
 		resp.Diagnostics.AddAttributeError(path.Root("allow_root_tasks"), "Invalid provider configuration", optErr.Error())
+	}
+	if options.AllowNASRebind, optErr = strictBool(data.AllowNASRebind, SYNOLOGY_ALLOW_NAS_REBIND); optErr != nil {
+		resp.Diagnostics.AddAttributeError(path.Root("allow_nas_rebind"), "Invalid provider configuration", optErr.Error())
 	}
 	if options.AllowRootTasks && !options.AllowScriptTasks {
 		resp.Diagnostics.AddAttributeError(
@@ -512,15 +526,20 @@ func (p *SynologyProvider) Configure(
 }
 
 func (p *SynologyProvider) Resources(ctx context.Context) []func() resource.Resource {
-	var resp []func() resource.Resource
+	var onNAS []func() resource.Resource
+	onNAS = append(onNAS, NewApiResource, NewApiSettingsResource)
+	onNAS = append(onNAS, core.Resources()...)
+	onNAS = append(onNAS, filestation.Resources()...)
+	onNAS = append(onNAS, virtualization.Resources()...)
+	onNAS = append(onNAS, container.Resources()...)
+	onNAS = append(onNAS, settings.Resources()...)
 
-	resp = append(resp, NewApiResource, NewApiSettingsResource, NewPasswordResource)
-	resp = append(resp, core.Resources()...)
-	resp = append(resp, filestation.Resources()...)
-	resp = append(resp, virtualization.Resources()...)
-	resp = append(resp, container.Resources()...)
-	resp = append(resp, settings.Resources()...)
-
+	// Every resource that lives on DSM is bound to its NAS. A password
+	// hash is computed locally and has no NAS.
+	resp := []func() resource.Resource{NewPasswordResource}
+	for _, f := range onNAS {
+		resp = append(resp, nasbinding.Wrap(f))
+	}
 	return resp
 }
 

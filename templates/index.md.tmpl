@@ -125,6 +125,12 @@ The provider refuses changes that would cut it off from DSM in the middle of an 
 - To the account it signs in with (`synology_core_user`): deleting it, renaming it, changing its password, disabling it or giving it an expiry date, and removing it from `administrators`. Make such a change in DSM, or sign the provider in with another administrator account.
 - To DSM's HTTPS port (`synology_settings_login_portal`, or `synology_api_settings` with `SYNO.Core.Web.DSM`), when it is the port the provider connects to. Change the port in DSM, then point `host` at it. When the provider reaches DSM on another port, such as through a reverse proxy, the change is allowed.
 
+## One NAS per Resource
+
+Each resource is bound to the NAS it was created on: its private state records a digest of the model and serial number DSM reports (Control Panel > Info Center). Reading, changing or destroying it through a `host` that reaches another NAS fails with "Resource belongs to another NAS", before anything is written. A resource from an earlier version of the provider, or just imported, is bound by its next refresh. Data sources and actions are not bound.
+
+After replacing or restoring the NAS, when its resources should follow, set `allow_nas_rebind = true` (or `SYNOLOGY_ALLOW_NAS_REBIND=true`) for one `terraform apply` that refreshes, then remove it. A DSM that reports no serial number cannot be managed.
+
 ## Task Scheduler
 
 A Task Scheduler task runs its script with every right of its owner, and a task owned by `root` runs with full control of DSM. So the provider writes tasks (`synology_core_task`, `synology_core_event`) only with an opt-in in the provider block:

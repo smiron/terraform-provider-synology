@@ -48,6 +48,9 @@ type Server struct {
 	plain  map[string]bool
 	calls  []Call
 	logins []Call
+	// model and serial are what SYNO.Core.System info reports, unless a
+	// handler for it is registered.
+	model, serial string
 }
 
 // New starts a server that is closed when the test ends. It also clears the
@@ -61,15 +64,22 @@ func New(t testing.TB) *Server {
 		"SYNOLOGY_HOST", "SYNOLOGY_USER", "SYNOLOGY_PASSWORD", "SYNOLOGY_PASSWORD_FILE", "SYNOLOGY_OTP_SECRET",
 		"SYNOLOGY_SKIP_CERT_CHECK", "SYNOLOGY_CA_FILE", "SYNOLOGY_TLS_SPKI_SHA256",
 		"SYNOLOGY_SESSION_CACHE", "SYNOLOGY_SESSION_CACHE_PATH",
-		"SYNOLOGY_ALLOW_SCRIPT_TASKS", "SYNOLOGY_ALLOW_ROOT_TASKS",
+		"SYNOLOGY_ALLOW_SCRIPT_TASKS", "SYNOLOGY_ALLOW_ROOT_TASKS", "SYNOLOGY_ALLOW_NAS_REBIND",
 	} {
 		t.Setenv(name, "")
 	}
 
 	s := &Server{
-		handlers: map[string]Handler{},
-		versions: map[string]int{},
+		handlers: map[string]Handler{"SYNO.Core.System info": nil},
+		versions: map[string]int{"SYNO.Core.System": 1},
 		plain:    map[string]bool{},
+		model:    "DS-TEST",
+		serial:   "TEST0000001",
+	}
+	s.handlers["SYNO.Core.System info"] = func(Call) (any, int) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return map[string]any{"model": s.model, "serial": s.serial}, 0
 	}
 	s.Server = httptest.NewTLSServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.Close)
@@ -117,6 +127,14 @@ func (s *Server) SetPlainFormat(api string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.plain[api] = true
+}
+
+// SetIdentity changes the model and serial number the server reports, as
+// another NAS behind the same address would.
+func (s *Server) SetIdentity(model, serial string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.model, s.serial = model, serial
 }
 
 // SetVersion sets the newest version the server lists for an API.
