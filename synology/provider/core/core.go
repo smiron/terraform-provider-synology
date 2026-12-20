@@ -57,5 +57,16 @@ func Resources() []func() resource.Resource {
 func DataSources() []func() datasource.DataSource {
 	return []func() datasource.DataSource{
 		NewNetworkDataSource,
+		NewUserDataSource,
+		NewUsersDataSource,
+		NewGroupDataSource,
+		NewGroupsDataSource,
+		NewShareDataSource,
+		NewSharesDataSource,
+		NewSharePermissionsDataSource,
+		NewPackageDataSource,
+		NewPackagesDataSource,
+		NewTaskDataSource,
+		NewTasksDataSource,
 	}
 }
