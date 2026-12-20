@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
@@ -212,4 +213,13 @@ func (o dsmObject) strings(key string) []types.String {
 		}
 	}
 	return out
+}
+
+// epochTime renders Unix seconds as RFC 3339 in UTC. Zero or less, or null,
+// reads as null: that is how DSM says "never".
+func epochTime(seconds types.Int64) types.String {
+	if seconds.IsNull() || seconds.IsUnknown() || seconds.ValueInt64() <= 0 {
+		return types.StringNull()
+	}
+	return types.StringValue(time.Unix(seconds.ValueInt64(), 0).UTC().Format(time.RFC3339))
 }

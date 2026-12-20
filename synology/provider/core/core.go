@@ -80,5 +80,8 @@ func DataSources() []func() datasource.DataSource {
 		NewFirewallProfileDataSource,
 		NewFirewallAdaptersDataSource,
 		NewFirewallCountriesDataSource,
+		NewTimeZonesDataSource,
+		NewDDNSExternalAddressDataSource,
+		NewConfigurationBackupDataSource,
 	}
 }

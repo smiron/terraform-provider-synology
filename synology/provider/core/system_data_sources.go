@@ -337,15 +337,15 @@ func (d *NetworkInterfacesDataSource) Schema(
 	}
 }
 
-// arrayCall calls a read method that answers with a bare array of objects.
-func (d *dataSourceClient) arrayCall(
+// bareList calls the list method of an API that answers with a bare array
+// of objects, as the network APIs do.
+func (d *dataSourceClient) bareList(
 	ctx context.Context,
-	api, method string,
+	api string,
 	version int,
-	params webapi.Params,
 ) ([]dsmObject, error) {
 	var out []dsmObject
-	if err := webapi.CallInto(ctx, d.client, api, method, version, params, &out); err != nil {
+	if err := webapi.CallInto(ctx, d.client, api, "list", version, nil, &out); err != nil {
 		return nil, err
 	}
 	if out == nil {
@@ -416,12 +416,12 @@ func (d *NetworkInterfacesDataSource) Read(
 	resp *datasource.ReadResponse,
 ) {
 	ctx = webapi.Repeatable(ctx)
-	interfaces, err := d.arrayCall(ctx, networkInterfaceAPI, "list", 1, nil)
+	interfaces, err := d.bareList(ctx, networkInterfaceAPI, 1)
 	if err != nil {
 		resp.Diagnostics.AddError("Failed to list network interfaces", err.Error())
 		return
 	}
-	ethernetList, err := d.arrayCall(ctx, networkEthernetAPI, "list", 2, nil)
+	ethernetList, err := d.bareList(ctx, networkEthernetAPI, 2)
 	if err != nil {
 		resp.Diagnostics.AddError("Failed to list Ethernet ports", err.Error())
 		return
@@ -573,7 +573,7 @@ func (d *NetworkBondsDataSource) Read(
 	_ datasource.ReadRequest,
 	resp *datasource.ReadResponse,
 ) {
-	bonds, err := d.arrayCall(webapi.Repeatable(ctx), networkBondAPI, "list", 2, nil)
+	bonds, err := d.bareList(webapi.Repeatable(ctx), networkBondAPI, 2)
 	if err != nil {
 		resp.Diagnostics.AddError("Failed to list bonds", err.Error())
 		return
