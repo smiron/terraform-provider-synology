@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"crypto/sha1"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -96,9 +97,26 @@ func cacheKey(host, user string, skipCertCheck bool) string {
 	return "synology:" + hex.EncodeToString(sum[:])
 }
 
-// openSessionRing tries to open a keyring according to the provided mode and path.
-func openSessionRing(mode, path string) (keyring.Keyring, string, error) {
-	cfg := keyring.Config{ServiceName: "terraform-provider-synology"}
+// sessionPassphrase is the passphrase the file backend encrypts a cached
+// session with. It is derived from the DSM credentials, so a session file is
+// of no use to someone who has read it without also knowing the password, and
+// nothing has to be asked of the user.
+func sessionPassphrase(host, user, password string) string {
+	sum := sha256.Sum256([]byte(
+		"terraform-provider-synology session cache\x00" + host + "\x00" + user + "\x00" + password,
+	))
+	return hex.EncodeToString(sum[:])
+}
+
+// openSessionRing tries to open a keyring according to the provided mode and
+// path. passphrase protects the file backend, which cannot work without one:
+// it calls FilePasswordFunc on every read and write, and a nil function there
+// crashed the provider as soon as a session was cached to a file.
+func openSessionRing(mode, path, passphrase string) (keyring.Keyring, error) {
+	cfg := keyring.Config{
+		ServiceName:      "terraform-provider-synology",
+		FilePasswordFunc: keyring.FixedStringPrompt(passphrase),
+	}
 	switch mode {
 	case "auto":
 		cfg.AllowedBackends = []keyring.BackendType{
@@ -116,7 +134,7 @@ func openSessionRing(mode, path string) (keyring.Keyring, string, error) {
 	case "memory":
 		// handled later
 	default: // off
-		return nil, "", fmt.Errorf("disabled")
+		return nil, fmt.Errorf("disabled")
 	}
 	if path == "" {
 		if dir, err := os.UserCacheDir(); err == nil {
@@ -129,11 +147,11 @@ func openSessionRing(mode, path string) (keyring.Keyring, string, error) {
 	}
 	if len(cfg.AllowedBackends) > 0 {
 		if r, err := keyring.Open(cfg); err == nil {
-			return r, cfg.FileDir, nil
+			return r, nil
 		}
 	}
 	// fallback to in-memory so runs still work even without persistence.
-	return keyring.NewArrayKeyring(nil), "", nil
+	return keyring.NewArrayKeyring(nil), nil
 }
 
 // readSession reads a sessionRecord from the keyring.

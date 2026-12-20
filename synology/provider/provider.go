@@ -29,6 +29,7 @@ import (
 	"github.com/synology-community/terraform-provider-synology/synology/provider/container"
 	"github.com/synology-community/terraform-provider-synology/synology/provider/core"
 	"github.com/synology-community/terraform-provider-synology/synology/provider/filestation"
+	"github.com/synology-community/terraform-provider-synology/synology/provider/settings"
 	"github.com/synology-community/terraform-provider-synology/synology/provider/virtualization"
 )
 
@@ -244,9 +245,10 @@ func (p *SynologyProvider) Configure(
 	var ring keyring.Keyring
 	if sessionCache.Mode.ValueString() != "off" {
 		cacheK = cacheKey(host, user, skipCertificateCheck)
-		ring, _, _ = openSessionRing(
+		ring, _ = openSessionRing(
 			sessionCache.Mode.ValueString(),
 			sessionCache.Path.ValueString(),
+			sessionPassphrase(host, user, password),
 		)
 	}
 
@@ -375,11 +377,12 @@ func (p *SynologyProvider) Configure(
 func (p *SynologyProvider) Resources(ctx context.Context) []func() resource.Resource {
 	var resp []func() resource.Resource
 
-	resp = append(resp, NewApiResource, NewPasswordResource)
+	resp = append(resp, NewApiResource, NewApiSettingsResource, NewPasswordResource)
 	resp = append(resp, core.Resources()...)
 	resp = append(resp, filestation.Resources()...)
 	resp = append(resp, virtualization.Resources()...)
 	resp = append(resp, container.Resources()...)
+	resp = append(resp, settings.Resources()...)
 
 	return resp
 }
@@ -387,6 +390,7 @@ func (p *SynologyProvider) Resources(ctx context.Context) []func() resource.Reso
 func (p *SynologyProvider) DataSources(ctx context.Context) []func() datasource.DataSource {
 	var resp []func() datasource.DataSource
 
+	resp = append(resp, NewApiDataSource)
 	resp = append(resp, core.DataSources()...)
 	resp = append(resp, filestation.DataSources()...)
 	resp = append(resp, virtualization.DataSources()...)

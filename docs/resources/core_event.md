@@ -2,12 +2,12 @@
 page_title: "Core: synology_core_event"
 subcategory: "Core"
 description: |-
-  A Generic API Resource for making calls to the Synology DSM API.
+  A triggered task that runs a script at boot-up or shutdown (Control Panel > Task Scheduler > Create > Triggered Task > User-defined script).
 ---
 
 # Core: Event (Resource)
 
-A Generic API Resource for making calls to the Synology DSM API.
+A triggered task that runs a script at boot-up or shutdown (Control Panel > Task Scheduler > Create > Triggered Task > User-defined script).
 
 ## Example Usage
 
@@ -35,3 +35,12 @@ resource "synology_core_event" "test" {
 - `run` (Boolean) Whether to run the event after creation.
 - `user` (String) The user that will execute the event.
 - `when` (List of String) When to run the event. Valid values are `apply` and `destroy`.
+
+## Import
+
+Import is supported using the following syntax:
+
+```shell
+# Import by the triggered task's name, as Task Scheduler shows it.
+terraform import synology_core_event.example "My Boot Task"
+```

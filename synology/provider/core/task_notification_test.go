@@ -121,11 +121,12 @@ func TestValidateConfigRequiresNotificationMail(t *testing.T) {
 
 func taskNotificationModel() TaskResourceModel {
 	return TaskResourceModel{
-		ID:            types.Int64Value(1),
-		Name:          types.StringValue("test"),
-		Service:       types.StringNull(),
-		Script:        types.StringValue("echo test"),
-		Schedule:      types.StringNull(),
+		ID:      types.Int64Value(1),
+		Name:    types.StringValue("test"),
+		Service: types.StringNull(),
+		Script:  types.StringValue("echo test"),
+		// With no schedule, Update reads DSM's, and these tests have no DSM.
+		Schedule:      types.StringValue("0 3 * * *"),
 		User:          types.StringValue("terraform"),
 		NotifyEnable:  types.BoolValue(false),
 		NotifyIfError: types.BoolValue(false),

@@ -13,12 +13,16 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/synology-community/go-synology"
 	"github.com/synology-community/go-synology/pkg/api/core"
 	"github.com/synology-community/terraform-provider-synology/synology/util"
+	"github.com/synology-community/terraform-provider-synology/synology/webapi"
 )
 
 type TaskResourceModel struct {
@@ -48,6 +52,46 @@ func NewTaskResource() resource.Resource {
 
 type TaskResource struct {
 	client core.Api
+	// raw reaches SYNO.Core.TaskScheduler directly: the client's TaskGet
+	// decodes neither a task's schedule nor its script.
+	raw synology.Api
+}
+
+const (
+	taskAPI = "SYNO.Core.TaskScheduler"
+
+	// taskNotFound is what SYNO.Core.TaskScheduler answers for an ID it
+	// does not have.
+	taskNotFound = 4801
+)
+
+// taskDetail is a task as SYNO.Core.TaskScheduler get returns it. The script
+// and the notification settings are present only for a script task.
+type taskDetail struct {
+	Name     string             `json:"name"`
+	Owner    string             `json:"owner"`
+	Enable   bool               `json:"enable"`
+	Type     string             `json:"type"`
+	Schedule *core.TaskSchedule `json:"schedule"`
+	Extra    *struct {
+		Script        *string `json:"script"`
+		NotifyEnable  *bool   `json:"notify_enable"`
+		NotifyMail    *string `json:"notify_mail"`
+		NotifyIfError *bool   `json:"notify_if_error"`
+	} `json:"extra"`
+}
+
+// detail reads one task. The second result is false when it does not exist.
+func (p *TaskResource) detail(ctx context.Context, id int64) (taskDetail, bool, error) {
+	var d taskDetail
+	err := webapi.CallInto(ctx, p.raw, taskAPI, "get", 3, webapi.Params{"id": id}, &d)
+	if webapi.IsCode(err, taskNotFound) {
+		return d, false, nil
+	}
+	if err != nil {
+		return d, false, err
+	}
+	return d, true, nil
 }
 
 // Create implements resource.Resource.
@@ -87,6 +131,11 @@ func (p *TaskResource) Create(
 	}
 
 	data.ID = types.Int64PointerValue(res.ID)
+	// Left out of configuration, the schedule was planned as unknown and the
+	// task was given a single run today, which has no cron expression.
+	if data.Schedule.IsUnknown() {
+		data.Schedule = types.StringNull()
+	}
 	// Save data into Terraform state
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 	if resp.Diagnostics.HasError() {
@@ -125,6 +174,34 @@ func (p *TaskResource) Update(
 
 	taskReq.ID = state.ID.ValueInt64Pointer()
 
+	// With no schedule in configuration, getTaskRequest makes a single run
+	// today, and sending that would replace whatever schedule DSM has on
+	// every change to the task. The schedule is not managed then: send DSM's
+	// own back, as its dialog does.
+	if !hasSchedule(plan.Schedule) {
+		d, found, err := p.detail(ctx, state.ID.ValueInt64())
+		if err != nil {
+			resp.Diagnostics.AddError("Failed to read task", err.Error())
+			return
+		}
+		if !found {
+			resp.Diagnostics.AddError(
+				"Task not found",
+				fmt.Sprintf(
+					"DSM no longer has task %d. Plan again: the plan will show what to do.",
+					state.ID.ValueInt64(),
+				),
+			)
+			return
+		}
+		if d.Schedule != nil {
+			taskReq.Schedule = *d.Schedule
+		}
+		if plan.Schedule.IsUnknown() {
+			plan.Schedule = refreshedSchedule(types.StringNull(), taskReq.Schedule)
+		}
+	}
+
 	var taskUpdate func(ctx context.Context, req core.TaskRequest) (*core.TaskResult, error)
 	if taskReq.Owner == "root" {
 		taskUpdate = p.client.RootTaskUpdate
@@ -138,39 +215,16 @@ func (p *TaskResource) Update(
 		return
 	}
 
-	resp.Diagnostics.Append(
-		resp.State.SetAttribute(ctx, path.Root("notify_enable"), plan.NotifyEnable)...,
-	)
-	resp.Diagnostics.Append(
-		resp.State.SetAttribute(ctx, path.Root("notify_if_error"), plan.NotifyIfError)...,
-	)
-	resp.Diagnostics.Append(
-		resp.State.SetAttribute(ctx, path.Root("notify_mail"), plan.NotifyMail)...,
-	)
-	// PLAT-522: unconditional, unlike the neighbouring attributes below.
-	// resp.State starts out equal to the prior state (not the plan), so any
-	// attribute left unwritten here keeps its old value; Terraform then sees
-	// the apply's actual new value diverge from what the provider reported
-	// and fails with an inconsistent-result error. Guarding this on
-	// plan != state would still be correct, but unconditional is simpler and
-	// costs nothing.
-	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("enable"), plan.Enable)...)
-
-	if plan.Run.ValueBool() != state.Run.ValueBool() {
-		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("run"), plan.Run)...)
-	}
-
-	if plan.When.ValueString() != state.When.ValueString() {
-		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("when"), plan.When)...)
-	}
-
-	if plan.Name.ValueString() != state.Name.ValueString() {
-		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("name"), plan.Name)...)
-	}
-
-	if (!plan.Service.IsNull() && !plan.Service.IsUnknown()) &&
-		(plan.Service.ValueString() != state.Service.ValueString()) {
-		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("service"), plan.Service)...)
+	// The response state starts out as the prior state, so anything not
+	// written here keeps its old value, and Terraform then fails the apply
+	// with "inconsistent result" although DSM has already been changed.
+	// That happened for script, schedule and user, which were never written:
+	// the task was updated and the apply still failed. Writing the whole
+	// plan leaves no attribute to forget.
+	plan.ID = state.ID
+	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+	if resp.Diagnostics.HasError() {
+		return
 	}
 
 	if plan.Run.ValueBool() && plan.When.ValueString() == "upgrade" {
@@ -205,12 +259,12 @@ func (p *TaskResource) Delete(
 	taskID := data.ID.ValueInt64()
 	err := p.client.TaskDelete(ctx, taskID)
 	if err != nil {
-		task, err := p.client.TaskGet(ctx, taskID)
-		// Success, task not found
-		if err != nil && task == nil {
-			resp.State.RemoveResource(ctx)
-			return
-		} else {
+		// The delete may have failed because the task is already gone,
+		// which is the outcome wanted. Anything else is a failure, and is
+		// reported with the delete's own error: this used to call Error()
+		// on the error of the read that follows, which is nil whenever
+		// the task is still there.
+		if _, found, getErr := p.detail(ctx, taskID); getErr != nil || found {
 			resp.Diagnostics.AddError("Failed to uninstall task", err.Error())
 			return
 		}
@@ -240,20 +294,19 @@ func (p *TaskResource) Read(
 		return
 	}
 
-	taskID := data.ID.ValueInt64()
-	task, err := p.client.TaskGet(ctx, taskID)
+	d, found, err := p.detail(ctx, data.ID.ValueInt64())
 	if err != nil {
+		// A failed read is not a missing task: dropping the resource here
+		// would make the next plan propose to create it again.
+		resp.Diagnostics.AddError("Failed to read task", err.Error())
+		return
+	}
+	if !found {
 		resp.State.RemoveResource(ctx)
 		return
 	}
 
-	// enable is DSM's own schedule state, refreshed unconditionally (not only
-	// when null/unknown) so an out-of-band change -- e.g. toggling the task in
-	// DSM's Task Scheduler UI -- produces a plan diff instead of staying
-	// permanently invisible. TaskResult.Enable's `omitempty` json tag only
-	// affects marshalling, not unmarshalling, so it does not suppress a
-	// `false` value read back here.
-	data.Enable = types.BoolValue(task.Enable)
+	data.refresh(d)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
@@ -265,12 +318,19 @@ func (p *TaskResource) Schema(
 	resp *resource.SchemaResponse,
 ) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "A Generic API Resource for making calls to the Synology DSM API.",
+		MarkdownDescription: "A scheduled task that runs a script (Control Panel > Task Scheduler > Create > " +
+			"Scheduled Task > User-defined script). A task of another kind, such as one a package creates, " +
+			"can be imported to manage whether it is enabled, but has no script to manage.",
 
 		Attributes: map[string]schema.Attribute{
 			"id": schema.Int64Attribute{
 				MarkdownDescription: "The ID of the task to install.",
 				Computed:            true,
+				// DSM gives a task its ID once. Without this, a plan that
+				// changes anything shows the ID as "known after apply".
+				PlanModifiers: []planmodifier.Int64{
+					int64planmodifier.UseStateForUnknown(),
+				},
 			},
 			"name": schema.StringAttribute{
 				MarkdownDescription: "The name of the task to install.",
@@ -283,8 +343,11 @@ func (p *TaskResource) Schema(
 					"`30 */6 * * *`) becomes DSM's repeat_min/repeat_hour. Schedules DSM cannot " +
 					"represent are rejected rather than silently mis-stored: day-of-month or month " +
 					"restrictions, bounded windows (`0 9-17 * * *`), and unevenly spaced lists " +
-					"(`0,7,30`).",
+					"(`0,7,30`). Left out, the schedule is not managed: a new task runs once, " +
+					"today, and an existing one keeps the schedule DSM has, which is read back " +
+					"as an expression where cron can say it.",
 				Optional: true,
+				Computed: true,
 				Validators: []validator.String{
 					stringvalidator.RegexMatches(
 						regexp.MustCompile(
@@ -292,6 +355,10 @@ func (p *TaskResource) Schema(
 						),
 						"value must contain a valid cron expression",
 					),
+				},
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+					sameScheduleInAnotherSpelling{},
 				},
 			},
 			"service": schema.StringAttribute{
@@ -401,6 +468,7 @@ func (f *TaskResource) Configure(
 	}
 
 	f.client = client.CoreAPI()
+	f.raw = client
 }
 
 func (p *TaskResource) ImportState(
@@ -410,17 +478,208 @@ func (p *TaskResource) ImportState(
 ) {
 	id, err := strconv.ParseInt(req.ID, 10, 64)
 	if err != nil {
-		resp.Diagnostics.AddError("Failed to parse ID", err.Error())
+		resp.Diagnostics.AddError(
+			"Invalid import ID",
+			fmt.Sprintf(
+				"%q is not a task's numeric ID, which the task list of SYNO.Core.TaskScheduler gives.",
+				req.ID,
+			),
+		)
 		return
 	}
 
-	task, err := p.client.TaskGet(ctx, id)
-	if err != nil {
-		resp.Diagnostics.AddError("Failed to find task", err.Error())
-		return
+	// Read follows and fills in the rest. This used to write the ID to a
+	// "version" attribute the schema does not have, so every import failed.
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), id)...)
+}
+
+// refresh copies what DSM returned into the model.
+//
+// DSM's scheduler state is refreshed unconditionally, so that a change made
+// in Task Scheduler shows as a plan diff. The arguments that exist only in
+// Terraform, run and when, take their defaults when an import left them
+// unset.
+func (m *TaskResourceModel) refresh(d taskDetail) {
+	m.Name = types.StringValue(d.Name)
+	m.User = types.StringValue(d.Owner)
+	m.Enable = types.BoolValue(d.Enable)
+
+	if d.Extra != nil {
+		if d.Extra.Script != nil {
+			m.Script = types.StringValue(*d.Extra.Script)
+		}
+		if d.Extra.NotifyEnable != nil {
+			m.NotifyEnable = types.BoolValue(*d.Extra.NotifyEnable)
+		}
+		if d.Extra.NotifyIfError != nil {
+			m.NotifyIfError = types.BoolValue(*d.Extra.NotifyIfError)
+		}
+		if d.Extra.NotifyMail != nil {
+			m.NotifyMail = types.StringValue(*d.Extra.NotifyMail)
+		}
+	}
+	if m.NotifyEnable.IsNull() {
+		m.NotifyEnable = types.BoolValue(false)
+	}
+	if m.NotifyIfError.IsNull() {
+		m.NotifyIfError = types.BoolValue(false)
+	}
+	if m.NotifyMail.IsNull() {
+		m.NotifyMail = types.StringValue("")
 	}
 
-	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("version"), task.ID)...)
+	if d.Schedule != nil {
+		m.Schedule = refreshedSchedule(m.Schedule, *d.Schedule)
+	}
+
+	if m.Run.IsNull() {
+		m.Run = types.BoolValue(false)
+	}
+	if m.When.IsNull() {
+		m.When = types.StringValue("apply")
+	}
+}
+
+// sameScheduleInAnotherSpelling keeps the stored expression when
+// configuration's describes the same DSM schedule: "30 2 * * 1-5" is not a
+// change from the "30 2 * * 1,2,3,4,5" an import renders. Without it,
+// importing a task would plan an update that changes nothing.
+type sameScheduleInAnotherSpelling struct{}
+
+func (sameScheduleInAnotherSpelling) Description(context.Context) string {
+	return "Treats two cron expressions for one DSM schedule as the same value."
+}
+
+func (m sameScheduleInAnotherSpelling) MarkdownDescription(ctx context.Context) string {
+	return m.Description(ctx)
+}
+
+// PlanModifyString implements planmodifier.String.
+func (sameScheduleInAnotherSpelling) PlanModifyString(
+	_ context.Context,
+	req planmodifier.StringRequest,
+	resp *planmodifier.StringResponse,
+) {
+	if req.StateValue.IsNull() || req.StateValue.IsUnknown() ||
+		req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
+		return
+	}
+	stored, err := parseSchedule(req.StateValue.ValueString())
+	if err != nil || req.StateValue.ValueString() == "" {
+		return
+	}
+	wanted, err := parseSchedule(req.ConfigValue.ValueString())
+	if err != nil || req.ConfigValue.ValueString() == "" {
+		return
+	}
+	if sameSchedule(stored, wanted) {
+		resp.PlanValue = req.StateValue
+	}
+}
+
+// refreshedSchedule returns the schedule to store after a read.
+//
+// Many cron expressions describe one DSM schedule ("0 3 * * *" and
+// "0 3 * * 0-6"), so the stored expression is kept while it still describes
+// what DSM has, and replaced by a rendering of DSM's schedule once it does
+// not. A schedule cron cannot express, such as a single date, leaves a task
+// that has no expression without one and clears one that no longer applies.
+func refreshedSchedule(current types.String, actual core.TaskSchedule) types.String {
+	if !current.IsNull() && !current.IsUnknown() && current.ValueString() != "" {
+		if want, err := parseSchedule(
+			current.ValueString(),
+		); err == nil &&
+			sameSchedule(want, actual) {
+			return current
+		}
+	}
+	if cron, ok := cronFromSchedule(actual); ok {
+		return types.StringValue(cron)
+	}
+	return types.StringNull()
+}
+
+// sameSchedule reports whether two schedules run a task at the same times.
+func sameSchedule(a, b core.TaskSchedule) bool {
+	if a.RepeatDate != b.RepeatDate || a.Hour != b.Hour || a.Minute != b.Minute ||
+		a.RepeatHour != b.RepeatHour || a.RepeatMin != b.RepeatMin {
+		return false
+	}
+	if windowed(a) != windowed(b) {
+		return false
+	}
+	if windowed(a) && (a.LastWorkHour == nil) != (b.LastWorkHour == nil) {
+		return false
+	}
+	if windowed(a) && a.LastWorkHour != nil && *a.LastWorkHour != *b.LastWorkHour {
+		return false
+	}
+	if a.RepeatDate != dsmRepeatWeekly {
+		return true
+	}
+	return sameWeekDays(a.WeekDay, b.WeekDay)
+}
+
+// sameWeekDays compares two of DSM's week_day lists ("1,3,5") as sets.
+func sameWeekDays(a, b string) bool {
+	days := func(s string) map[string]bool {
+		set := map[string]bool{}
+		for _, d := range strings.Split(s, ",") {
+			if d = strings.TrimSpace(d); d != "" {
+				set[d] = true
+			}
+		}
+		return set
+	}
+	da, db := days(a), days(b)
+	if len(da) != len(db) {
+		return false
+	}
+	for d := range da {
+		if !db[d] {
+			return false
+		}
+	}
+	return true
+}
+
+// cronFromSchedule renders DSM's schedule as the cron expression that
+// parseSchedule turns back into it. It reports false for a schedule that has
+// none: one that does not repeat daily or weekly.
+func cronFromSchedule(s core.TaskSchedule) (string, bool) {
+	// Rendering a window as an interval would describe a schedule that runs
+	// all day: an import would show no change, and the next update would
+	// send the all-day schedule and lose the window.
+	if windowed(s) {
+		return "", false
+	}
+	var dow string
+	switch s.RepeatDate {
+	case dsmRepeatDaily:
+		dow = "*"
+	case dsmRepeatWeekly:
+		if strings.TrimSpace(s.WeekDay) == "" {
+			return "", false
+		}
+		dow = s.WeekDay
+	default:
+		return "", false
+	}
+
+	interval := func(start, every int64) string {
+		if start == 0 {
+			return "*/" + strconv.FormatInt(every, 10)
+		}
+		return strconv.FormatInt(start, 10) + "/" + strconv.FormatInt(every, 10)
+	}
+	minute, hour := strconv.FormatInt(s.Minute, 10), strconv.FormatInt(s.Hour, 10)
+	switch {
+	case s.RepeatMin > 0:
+		minute, hour = interval(s.Minute, s.RepeatMin), "*"
+	case s.RepeatHour > 0:
+		hour = interval(s.Hour, s.RepeatHour)
+	}
+	return minute + " " + hour + " * * " + dow, true
 }
 
 func newTaskSchedule() core.TaskSchedule {
@@ -575,6 +834,7 @@ func parseSchedule(c string) (res core.TaskSchedule, err error) {
 		if t.DateType == 0 && t.RepeatDate == 0 {
 			t.RepeatDate = dsmRepeatDaily
 		}
+		t.LastWorkHour = endOfDay(t)
 		return t, nil
 	}
 
@@ -639,7 +899,50 @@ func parseSchedule(c string) (res core.TaskSchedule, err error) {
 		t.WeekDay = weekDayString(weekDays)
 	}
 
+	t.LastWorkHour = endOfDay(t)
 	return t, nil
+}
+
+// naturalEnd is the last hour in which a schedule runs when its interval
+// repeats to the end of the day: 23 for a minute interval, the last hour an
+// hour interval reaches, and the start hour for a schedule that does not
+// repeat.
+func naturalEnd(s core.TaskSchedule) int64 {
+	switch {
+	case s.RepeatMin > 0:
+		return 23
+	case s.RepeatHour > 0:
+		return s.Hour + (23-s.Hour)/s.RepeatHour*s.RepeatHour
+	default:
+		return s.Hour
+	}
+}
+
+// endOfDay is DSM's last_work_hour for a schedule that runs to the end of the
+// day. It is sent explicitly, as DSM's own dialog does, so that what DSM
+// stores can be told from a window that stops earlier.
+func endOfDay(s core.TaskSchedule) *int64 {
+	end := naturalEnd(s)
+	return &end
+}
+
+// windowed reports whether a repeating schedule runs only part of the day:
+// it stops before its interval reaches the end of the day (DSM's "last run
+// time"), or a minute interval starts after midnight. Cron cannot say either
+// with an interval, and parseSchedule rejects both.
+func windowed(s core.TaskSchedule) bool {
+	if s.RepeatMin == 0 && s.RepeatHour == 0 {
+		return false
+	}
+	if s.RepeatMin > 0 && s.Hour != 0 {
+		return true
+	}
+	return s.LastWorkHour != nil && *s.LastWorkHour < naturalEnd(s)
+}
+
+// hasSchedule reports whether configuration gives a schedule.
+func hasSchedule(v types.String) bool {
+	return !v.IsNull() && !v.IsUnknown() && v.ValueString() != ""
 }
 
 func getTaskRequest(data TaskResourceModel) (taskReq core.TaskRequest, err error) {

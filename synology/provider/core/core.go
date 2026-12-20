@@ -15,6 +15,10 @@ func Resources() []func() resource.Resource {
 		NewPackageFeedResource,
 		NewTaskResource,
 		NewEventResource,
+		NewShareResource,
+		NewUserResource,
+		NewGroupResource,
+		NewSharePermissionResource,
 	}
 }
 
