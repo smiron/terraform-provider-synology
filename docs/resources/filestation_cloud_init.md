@@ -93,15 +93,20 @@ resource "synology_filestation_cloud_init" "foo" {
 
 ### Required
 
-- `path` (String) A destination folder path starting with a shared folder to which files can be uploaded.
-- `user_data` (String) User data content.
+- `path` (String) The image's path, starting with its shared folder. Changing it replaces the image.
 
 ### Optional
+
+> **NOTE**: [Write-only arguments](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments) are supported in Terraform 1.11 and later.
 
 - `create_parents` (Boolean) Create parent folder(s) if none exist.
 - `meta_data` (String) Meta data content.
 - `network_config` (String) Network config content.
 - `overwrite` (Boolean) Overwrite the destination file if one exists.
+- `user_data` (String) User data content. Cloud-config without its `#cloud-config` header gets one; a script (`#!`) or MIME multipart message is kept as it is. Exactly one of `user_data` and `user_data_wo` is required.
+- `user_data_wo` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) User data content, write-only, for user data that holds secrets: never stored in state. The image is built from it when it is created, when `user_data_wo_version` changes, and when another argument changes. Needs Terraform 1.11 or later.
+- `user_data_wo_version` (Number) Change this number to build the image again from `user_data_wo`.
+- `vendor_data` (String) Vendor data content, which cloud-init applies before user data. Cloud-config without its header gets one, as for `user_data`.
 
 ### Read-Only
 

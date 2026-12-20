@@ -23,6 +23,23 @@ type CloudInit struct {
 	MetaData      string `yaml:"meta_data"`
 	UserData      string `yaml:"user_data"`
 	NetworkConfig string `yaml:"network_config"`
+	VendorData    string `yaml:"vendor_data"`
+}
+
+// cloudInitFormat matches the first line by which cloud-init tells the
+// format of user data: cloud-config, a script, an include list, a boothook,
+// a part handler, or a MIME multipart message.
+var cloudInitFormat = regexp.MustCompile(
+	`(?i)^(#cloud-config|#!|#include|#cloud-boothook|#part-handler|content-type:|mime-version:)`,
+)
+
+// withFormat gives cloud-config without its header the header cloud-init
+// needs, and leaves data of any other format as it is.
+func withFormat(data string) string {
+	if cloudInitFormat.MatchString(data) {
+		return data
+	}
+	return "#cloud-config\n" + data
 }
 
 func IsoFromFiles(
@@ -68,24 +85,20 @@ func IsoFromCloudInit(ctx context.Context, ci CloudInit) ([]byte, error) {
 	}
 	if ci.UserData != "" {
 		// cloud-init identifies its user-data format from a magic first line:
-		// "#cloud-config" for a single YAML document, or a MIME multipart
-		// message (e.g. produced by Terraform's cloudinit_config data source,
-		// which always renders multipart/mixed even for a single part) that
-		// already declares its own "Content-Type"/"MIME-Version" header.
-		// Blindly prepending "#cloud-config" to an already-multipart document
-		// corrupts it: cloud-init then reads the whole MIME envelope as one
-		// YAML doc and silently skips user-data processing entirely.
-		if match, _ := regexp.MatchString(
-			`(?i)^(#cloud-config|content-type:|mime-version:)`,
-			ci.UserData,
-		); !match {
-			ci.UserData = fmt.Sprintf("#cloud-config\n%s", ci.UserData)
-		}
+		// "#cloud-config" for a single YAML document, "#!" for a script, or a
+		// MIME multipart message (e.g. produced by Terraform's cloudinit_config
+		// data source, which always renders multipart/mixed even for a single
+		// part). Prepending "#cloud-config" to any of the others corrupts it:
+		// a script was then read as YAML and never ran.
+		ci.UserData = withFormat(ci.UserData)
 
 		fileMap[userDataFileName] = ci.UserData
 	}
 	if ci.NetworkConfig != "" {
 		fileMap[networkConfigFileName] = ci.NetworkConfig
+	}
+	if ci.VendorData != "" {
+		fileMap["vendor-data"] = withFormat(ci.VendorData)
 	}
 
 	return IsoFromFiles(ctx, "cidata", fileMap)
