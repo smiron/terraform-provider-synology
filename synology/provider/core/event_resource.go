@@ -222,12 +222,12 @@ func (p *EventResource) Delete(
 
 	err := p.client.EventDelete(ctx, core.EventRequest{Name: data.Name.ValueString()})
 	if err != nil {
-		event, err := p.client.EventGet(ctx, data.Name.ValueString())
-		// Success, event not found
-		if err != nil && event == nil {
-			resp.State.RemoveResource(ctx)
-			return
-		} else {
+		// The delete may have failed because the task is already gone,
+		// which is the outcome wanted. DSM answers a name it does not
+		// have with success and no data, so "gone" is an empty event, not
+		// an error from this read.
+		event, getErr := p.client.EventGet(ctx, data.Name.ValueString())
+		if getErr != nil || (event != nil && event.Name != "") {
 			resp.Diagnostics.AddError("Failed to uninstall event", err.Error())
 			return
 		}
@@ -259,17 +259,22 @@ func (p *EventResource) Read(
 
 	event, err := p.client.EventGet(ctx, data.Name.ValueString())
 	if err != nil {
+		// A failed read is not a missing task: dropping the resource here
+		// would make the next plan propose to create it again.
+		resp.Diagnostics.AddError("Failed to read event", err.Error())
+		return
+	}
+	// DSM answers a name it does not have with success and no data, which
+	// the client returns as an empty event.
+	if event == nil || event.Name == "" {
 		resp.State.RemoveResource(ctx)
 		return
 	}
 
 	data.Name = types.StringValue(event.Name)
 	data.Script = types.StringValue(event.Operation)
-	for _, owner := range event.Owner {
-		if owner == "root" {
-			data.User = types.StringValue("root")
-			break
-		}
+	if owner := eventOwner(event.Owner); owner != "" {
+		data.User = types.StringValue(owner)
 	}
 	data.Event = types.StringValue(event.Event)
 	if data.When.IsNull() || data.When.IsUnknown() {
@@ -390,7 +395,21 @@ func (p *EventResource) ImportState(
 	req resource.ImportStateRequest,
 	resp *resource.ImportStateResponse,
 ) {
-	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
+	// An event is identified by its name. The schema has no "id": importing
+	// into that attribute, as this did, failed for every event.
+	resource.ImportStatePassthroughID(ctx, path.Root("name"), req, resp)
+}
+
+// eventOwner returns the user an event runs as. DSM returns the owner as an
+// object with one entry, {"0": "root"}.
+func eventOwner(owner core.EventOwner) string {
+	if user, ok := owner["0"]; ok {
+		return user
+	}
+	for _, user := range owner {
+		return user
+	}
+	return ""
 }
 
 func getEventRequest(data EventResourceModel) core.EventRequest {
