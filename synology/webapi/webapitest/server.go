@@ -33,6 +33,10 @@ type Call struct {
 // error code.
 type Handler func(c Call) (data any, code int)
 
+// File, returned by a Handler as its data, is sent as the raw body of the
+// reply, as DSM sends a file to download.
+type File []byte
+
 // LostReply, returned by a Handler as its code, closes the connection instead
 // of answering: the call was carried out, but its reply never arrives.
 const LostReply = -1
@@ -342,6 +346,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if code != 0 {
 		writeError(w, code)
+		return
+	}
+	if f, ok := data.(File); ok {
+		w.Header().Set("Content-Type", "application/octet-stream")
+		_, _ = w.Write(f)
 		return
 	}
 	writeData(w, data)

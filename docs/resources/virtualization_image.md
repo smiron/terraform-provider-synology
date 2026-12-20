@@ -2,12 +2,15 @@
 page_title: "Virtualization: synology_virtualization_image"
 subcategory: "Virtualization"
 description: |-
-  A image on the Synology NAS Imagestation.
+  An image in Virtual Machine Manager (Virtual Machine Manager > Image).
+  Import it by its ID or its name. DSM does not say where an image came from, so the first plan after an import records the path, content, content_base64 or url configuration gives without uploading the image again.
 ---
 
 # Virtualization: Image (Resource)
 
-A image on the Synology NAS Imagestation.
+An image in Virtual Machine Manager (Virtual Machine Manager > Image).
+
+Import it by its ID or its name. DSM does not say where an image came from, so the first plan after an import records the `path`, `content`, `content_base64` or `url` configuration gives without uploading the image again.
 
 
 

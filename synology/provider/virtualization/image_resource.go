@@ -24,11 +24,15 @@ import (
 	client "github.com/synology-community/go-synology"
 	"github.com/synology-community/go-synology/pkg/api/virtualization"
 	"github.com/synology-community/go-synology/pkg/util/form"
+	"github.com/synology-community/terraform-provider-synology/synology/util"
 	"github.com/synology-community/terraform-provider-synology/synology/webapi"
 )
 
 // Ensure provider defined types fully satisfy framework interfaces.
-var _ resource.Resource = &ImageResource{}
+var (
+	_ resource.Resource                = &ImageResource{}
+	_ resource.ResourceWithImportState = &ImageResource{}
+)
 
 func NewImageResource() resource.Resource {
 	return &ImageResource{}
@@ -60,7 +64,10 @@ func (f *ImageResource) Schema(
 	resp *resource.SchemaResponse,
 ) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "A image on the Synology NAS Imagestation.",
+		MarkdownDescription: "An image in Virtual Machine Manager (Virtual Machine Manager > Image).\n\n" +
+			"Import it by its ID or its name. DSM does not say where an image came from, so the first plan after " +
+			"an import records the `path`, `content`, `content_base64` or `url` configuration gives without " +
+			"uploading the image again.",
 
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
@@ -83,7 +90,7 @@ func (f *ImageResource) Schema(
 					),
 				},
 				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
+					util.RequiresReplaceUnlessImported("path", "content", "content_base64", "url"),
 				},
 			},
 			"content": schema.StringAttribute{
@@ -91,7 +98,7 @@ func (f *ImageResource) Schema(
 				Optional:            true,
 				Sensitive:           true,
 				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
+					util.RequiresReplaceUnlessImported("path", "content", "content_base64", "url"),
 				},
 			},
 			"content_base64": schema.StringAttribute{
@@ -99,14 +106,14 @@ func (f *ImageResource) Schema(
 				Optional:            true,
 				Sensitive:           true,
 				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
+					util.RequiresReplaceUnlessImported("path", "content", "content_base64", "url"),
 				},
 			},
 			"url": schema.StringAttribute{
 				MarkdownDescription: "A URL to download and upload as a guest image.",
 				Optional:            true,
 				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
+					util.RequiresReplaceUnlessImported("path", "content", "content_base64", "url"),
 				},
 			},
 			"image_type": schema.StringAttribute{
@@ -495,13 +502,25 @@ func (f *ImageResource) Update(
 	req resource.UpdateRequest,
 	resp *resource.UpdateResponse,
 ) {
-	// var data ImageResourceModel
+	var plan, state ImageResourceModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
 
-	// Read Terraform configuration data into the model
-	// resp.Diagnostics.Append(req.Config.Get(ctx, &data)...)
-
-	// Save data into Terraform state
-	// resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+	// What DSM holds replaces the image, so what changes in place lives
+	// only in state: auto_clean, storage_name once storage_id is known, and
+	// the source an imported image records for the first time. The update
+	// response starts out empty: without this, every such change failed.
+	plan.ID = state.ID
+	if plan.UsedSize.IsUnknown() {
+		plan.UsedSize = state.UsedSize
+	}
+	if plan.StorageID.IsUnknown() {
+		plan.StorageID = state.StorageID
+	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
 // Metadata implements resource.Resource.
@@ -538,4 +557,62 @@ func (f *ImageResource) Configure(
 	}
 
 	f.client = client.VirtualizationAPI()
+}
+
+// ImportState implements resource.ResourceWithImportState. The ID is the
+// image's ID or, failing that, its name.
+func (f *ImageResource) ImportState(
+	ctx context.Context,
+	req resource.ImportStateRequest,
+	resp *resource.ImportStateResponse,
+) {
+	images, err := f.client.ImageList(ctx)
+	if err != nil {
+		resp.Diagnostics.AddError("Failed to list images", err.Error())
+		return
+	}
+	var found []virtualization.Image
+	for _, image := range images.Images {
+		if image.ID == req.ID {
+			found = []virtualization.Image{image}
+			break
+		}
+		if image.Name == req.ID {
+			found = append(found, image)
+		}
+	}
+	switch len(found) {
+	case 0:
+		resp.Diagnostics.AddError(
+			"Image not found",
+			fmt.Sprintf("Virtual Machine Manager has no image with the ID or name %q.", req.ID),
+		)
+		return
+	case 1:
+	default:
+		resp.Diagnostics.AddError(
+			"Image name is not unique",
+			fmt.Sprintf("%d images are named %q: import one by its ID.", len(found), req.ID),
+		)
+		return
+	}
+
+	image := found[0]
+	storageID := ""
+	if len(image.Storages) > 0 {
+		storageID = image.Storages[0].ID
+	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, &ImageResourceModel{
+		ID:            types.StringValue(image.ID),
+		Name:          types.StringValue(image.Name),
+		Path:          types.StringNull(),
+		Content:       types.StringNull(),
+		ContentBase64: types.StringNull(),
+		Url:           types.StringNull(),
+		AutoClean:     types.BoolValue(true),
+		ImageType:     types.StringValue(string(image.Type)),
+		StorageID:     types.StringValue(storageID),
+		StorageName:   types.StringValue("default"),
+		UsedSize:      types.Int64Value(image.UsedSize),
+	})...)
 }
