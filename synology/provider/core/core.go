@@ -31,6 +31,7 @@ func Resources() []func() resource.Resource {
 		NewUserQuotaResource,
 		NewGroupQuotaResource,
 		NewACLResource,
+		NewShareNFSRulesResource,
 	}
 }
 
