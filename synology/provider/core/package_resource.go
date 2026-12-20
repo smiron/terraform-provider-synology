@@ -20,6 +20,7 @@ import (
 	"github.com/synology-community/go-synology"
 	"github.com/synology-community/go-synology/pkg/api"
 	"github.com/synology-community/go-synology/pkg/api/core"
+	"github.com/synology-community/terraform-provider-synology/synology/webapi"
 )
 
 type PackageResourceModel struct {
@@ -187,6 +188,7 @@ func (p *PackageResource) Read(
 	req resource.ReadRequest,
 	resp *resource.ReadResponse,
 ) {
+	ctx = webapi.Repeatable(ctx)
 	var data PackageResourceModel
 
 	// Read Terraform configuration data into the model

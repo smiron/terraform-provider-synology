@@ -31,6 +31,7 @@ import (
 	"github.com/synology-community/go-synology/pkg/util/form"
 	"github.com/synology-community/terraform-provider-synology/synology/provider/container/models"
 	"github.com/synology-community/terraform-provider-synology/synology/provider/container/modifier"
+	"github.com/synology-community/terraform-provider-synology/synology/webapi"
 )
 
 // Ensure provider defined types fully satisfy framework interfaces.
@@ -533,6 +534,7 @@ func (f *ProjectResource) Read(
 	req resource.ReadRequest,
 	resp *resource.ReadResponse,
 ) {
+	ctx = webapi.Repeatable(ctx)
 	var state models.ProjectResourceModel
 
 	// Read Terraform configuration data into the model

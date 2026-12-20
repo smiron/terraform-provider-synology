@@ -17,6 +17,7 @@ import (
 	"github.com/synology-community/go-synology/pkg/api/filestation"
 	"github.com/synology-community/go-synology/pkg/util/form"
 	"github.com/synology-community/terraform-provider-synology/synology/util"
+	"github.com/synology-community/terraform-provider-synology/synology/webapi"
 )
 
 // Ensure provider defined types fully satisfy framework interfaces.
@@ -155,6 +156,7 @@ func (f *IsoResource) Read(
 	req resource.ReadRequest,
 	resp *resource.ReadResponse,
 ) {
+	ctx = webapi.Repeatable(ctx)
 	var data IsoResourceModel
 
 	// Read Terraform configuration data into the model

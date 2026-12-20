@@ -20,6 +20,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-log/tflog"
 	client "github.com/synology-community/go-synology"
 	"github.com/synology-community/go-synology/pkg/api/docker"
+	"github.com/synology-community/terraform-provider-synology/synology/webapi"
 )
 
 // Ensure provider defined types fully satisfy framework interfaces.
@@ -284,6 +285,7 @@ func (r *NetworkResource) Read(
 	req resource.ReadRequest,
 	resp *resource.ReadResponse,
 ) {
+	ctx = webapi.Repeatable(ctx)
 	var data NetworkResourceModel
 	var identityData NetworkResourceIdentityModel
 

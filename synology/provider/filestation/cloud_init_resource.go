@@ -17,6 +17,7 @@ import (
 	"github.com/synology-community/go-synology/pkg/api/filestation"
 	"github.com/synology-community/go-synology/pkg/util/form"
 	"github.com/synology-community/terraform-provider-synology/synology/util"
+	"github.com/synology-community/terraform-provider-synology/synology/webapi"
 )
 
 type File struct {
@@ -158,6 +159,7 @@ func (f *CloudInitResource) Read(
 	req resource.ReadRequest,
 	resp *resource.ReadResponse,
 ) {
+	ctx = webapi.Repeatable(ctx)
 	var data CloudInitResourceModel
 
 	// Read Terraform configuration data into the model

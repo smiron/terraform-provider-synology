@@ -31,6 +31,7 @@ import (
 	"github.com/synology-community/terraform-provider-synology/synology/provider/filestation"
 	"github.com/synology-community/terraform-provider-synology/synology/provider/settings"
 	"github.com/synology-community/terraform-provider-synology/synology/provider/virtualization"
+	"github.com/synology-community/terraform-provider-synology/synology/webapi"
 )
 
 const (
@@ -255,13 +256,19 @@ func (p *SynologyProvider) Configure(
 	cli, err := client.New(api.Options{
 		Host:       host,
 		VerifyCert: !skipCertificateCheck,
-		RetryLimit: 5,
 		Logger:     NewLogger(ctx),
 	})
 	if err != nil {
 		resp.Diagnostics.AddError("failed to initialize Synology client", err.Error())
 		return
 	}
+	// The client's default policy sends any request again after a lost
+	// connection, which could carry out a write twice.
+	cli.Client().CheckRetry = webapi.RetryPolicy
+
+	// Signing in, and checking that a cached session is still valid, are
+	// safe to repeat.
+	ctx = webapi.Repeatable(ctx)
 
 	if sessionCache.Mode.ValueString() != "off" {
 		if ring != nil {

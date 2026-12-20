@@ -33,6 +33,10 @@ type Call struct {
 // error code.
 type Handler func(c Call) (data any, code int)
 
+// LostReply, returned by a Handler as its code, closes the connection instead
+// of answering: the call was carried out, but its reply never arrives.
+const LostReply = -1
+
 // Server is a stand-in DSM.
 type Server struct {
 	*httptest.Server
@@ -291,6 +295,12 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data, code := h(c)
+	if code == LostReply {
+		if conn, _, err := w.(http.Hijacker).Hijack(); err == nil {
+			_ = conn.Close()
+		}
+		return
+	}
 	if code != 0 {
 		writeError(w, code)
 		return

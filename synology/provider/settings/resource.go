@@ -465,6 +465,7 @@ func (r *pageResource) Read(
 	req resource.ReadRequest,
 	resp *resource.ReadResponse,
 ) {
+	ctx = webapi.Repeatable(ctx)
 	current, err := r.fetch(ctx)
 	if err != nil {
 		// Only a DSM that no longer has the API (its package was removed)
