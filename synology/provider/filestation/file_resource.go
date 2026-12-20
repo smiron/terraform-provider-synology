@@ -2,15 +2,17 @@ package filestation
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
 
-	"encoding/base64"
 	"github.com/hashicorp/go-retryablehttp"
 	"github.com/hashicorp/terraform-plugin-framework-timetypes/timetypes"
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
@@ -31,8 +33,6 @@ import (
 	"github.com/synology-community/go-synology/pkg/util/form"
 	"github.com/synology-community/terraform-provider-synology/synology/util"
 	"github.com/synology-community/terraform-provider-synology/synology/webapi"
-	"net/http"
-	"regexp"
 )
 
 // Ensure provider defined types fully satisfy framework interfaces.
@@ -47,7 +47,9 @@ var (
 const importContentLimit = 1 << 20
 
 // base64Pattern matches standard base64, with its padding.
-var base64Pattern = regexp.MustCompile(`^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$`)
+var base64Pattern = regexp.MustCompile(
+	`^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$`,
+)
 
 func NewFileResource() resource.Resource {
 	return &FileResource{}
@@ -122,7 +124,11 @@ func (f *FileResource) source(
 	case known(data.ContentBase64):
 		b, err := base64.StdEncoding.DecodeString(data.ContentBase64.ValueString())
 		if err != nil {
-			diags.AddAttributeError(path.Root("content_base64"), "Invalid base64 content", err.Error())
+			diags.AddAttributeError(
+				path.Root("content_base64"),
+				"Invalid base64 content",
+				err.Error(),
+			)
 		}
 		return string(b), diags
 	case !data.ContentWOVersion.IsNull():
@@ -166,7 +172,11 @@ func download(ctx context.Context, url string) (string, diag.Diagnostics) {
 			}
 		}
 	}
-	diags.AddAttributeError(path.Root("url"), "Failed to download file", fmt.Sprintf("%s: %v", url, err))
+	diags.AddAttributeError(
+		path.Root("url"),
+		"Failed to download file",
+		fmt.Sprintf("%s: %v", url, err),
+	)
 	return "", diags
 }
 
@@ -182,7 +192,10 @@ func (f *FileResource) upload(
 		Content: content,
 	}, data.CreateParents.ValueBool(), overwrite)
 	if err != nil {
-		diags.AddError("Failed to upload file", fmt.Sprintf("Unable to upload file, got error: %s", err))
+		diags.AddError(
+			"Failed to upload file",
+			fmt.Sprintf("Unable to upload file, got error: %s", err),
+		)
 	}
 	return diags
 }
@@ -314,8 +327,10 @@ func (f *FileResource) Update(
 		return
 	}
 
-	sourceChanged := !plan.Content.Equal(state.Content) || !plan.ContentBase64.Equal(state.ContentBase64) ||
-		!plan.Url.Equal(state.Url) || !plan.ContentWOVersion.Equal(state.ContentWOVersion)
+	sourceChanged := !plan.Content.Equal(state.Content) ||
+		!plan.ContentBase64.Equal(state.ContentBase64) ||
+		!plan.Url.Equal(state.Url) ||
+		!plan.ContentWOVersion.Equal(state.ContentWOVersion)
 	if !sourceChanged {
 		plan.AccessTime, plan.ModifiedTime = state.AccessTime, state.ModifiedTime
 		plan.ChangeTime, plan.CreateTime = state.ChangeTime, state.CreateTime

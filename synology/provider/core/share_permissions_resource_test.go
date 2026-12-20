@@ -73,7 +73,8 @@ func TestSharePermissions_AreACompleteSet(t *testing.T) {
 							continue
 						}
 						rows, _ := c.Params["permissions"].([]any)
-						if len(rows) != 2 || rows[0].(map[string]any)["name"] != "ben" {
+						first, _ := rows[0].(map[string]any)
+						if len(rows) != 2 || first["name"] != "ben" {
 							return fmt.Errorf("user rows written: %v, want ben's first", rows)
 						}
 					}
@@ -95,7 +96,10 @@ func TestSharePermissions_AreACompleteSet(t *testing.T) {
   groups = { administrators = "read_write", family = "read_only" }
 `),
 				Check: wantAccess(f, map[string]string{
-					"group/administrators": "rw", "user/ana": "rw", "user/ben": "deny", "group/family": "ro",
+					"group/administrators": "rw",
+					"user/ana":             "rw",
+					"user/ben":             "deny",
+					"group/family":         "ro",
 				}),
 			},
 		},

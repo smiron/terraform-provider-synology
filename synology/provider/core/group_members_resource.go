@@ -165,7 +165,11 @@ func (r *GroupMembersResource) ModifyPlan(
 		return
 	}
 	resp.Diagnostics.Append(
-		r.refuseLockout(plan.Group.ValueString(), memberNames(ctx, state.Members), memberNames(ctx, plan.Members))...)
+		r.refuseLockout(
+			plan.Group.ValueString(),
+			memberNames(ctx, state.Members),
+			memberNames(ctx, plan.Members),
+		)...)
 }
 
 // refuseLockout refuses a change that takes the provider's own account out
@@ -175,8 +179,14 @@ func (r *GroupMembersResource) refuseLockout(group string, have, want []string) 
 	if !strings.EqualFold(group, lockout.AdminGroup) {
 		return diags
 	}
-	inHave := slices.ContainsFunc(have, func(n string) bool { return lockout.IsOwnAccount(r.options, n) })
-	inWant := slices.ContainsFunc(want, func(n string) bool { return lockout.IsOwnAccount(r.options, n) })
+	inHave := slices.ContainsFunc(
+		have,
+		func(n string) bool { return lockout.IsOwnAccount(r.options, n) },
+	)
+	inWant := slices.ContainsFunc(
+		want,
+		func(n string) bool { return lockout.IsOwnAccount(r.options, n) },
+	)
 	if inHave && !inWant {
 		diags.AddAttributeError(
 			path.Root("members"),
@@ -211,9 +221,17 @@ func (r *GroupMembersResource) members(ctx context.Context, group string) ([]str
 	}
 	deadline := time.Now().Add(groupBusyWait)
 	for {
-		err := webapi.CallInto(webapi.Repeatable(ctx), r.client, groupMemberAPI, "list", 1, webapi.Params{
-			"group": group, "ingroup": true, "offset": 0, "limit": -1,
-		}, &answer)
+		err := webapi.CallInto(
+			webapi.Repeatable(ctx),
+			r.client,
+			groupMemberAPI,
+			"list",
+			1,
+			webapi.Params{
+				"group": group, "ingroup": true, "offset": 0, "limit": -1,
+			},
+			&answer,
+		)
 		if webapi.IsCode(err, groupBusy) && time.Now().Before(deadline) {
 			select {
 			case <-ctx.Done():
@@ -228,7 +246,12 @@ func (r *GroupMembersResource) members(ctx context.Context, group string) ([]str
 		break
 	}
 	if answer.Total != len(answer.Users) {
-		return nil, fmt.Errorf("DSM listed %d of the %d members of %q", len(answer.Users), answer.Total, group)
+		return nil, fmt.Errorf(
+			"DSM listed %d of the %d members of %q",
+			len(answer.Users),
+			answer.Total,
+			group,
+		)
 	}
 	names := make([]string, 0, len(answer.Users))
 	for _, u := range answer.Users {
@@ -247,7 +270,11 @@ func (r *GroupMembersResource) groupExists(ctx context.Context, group string) (b
 // apply makes the group's members exactly want, and returns them as DSM then
 // has them. A name DSM does not add is an error: it answers success for a
 // name that is not a user.
-func (r *GroupMembersResource) apply(ctx context.Context, group string, want []string) diag.Diagnostics {
+func (r *GroupMembersResource) apply(
+	ctx context.Context,
+	group string,
+	want []string,
+) diag.Diagnostics {
 	var diags diag.Diagnostics
 	found, err := r.groupExists(ctx, group)
 	if err != nil {
@@ -255,7 +282,11 @@ func (r *GroupMembersResource) apply(ctx context.Context, group string, want []s
 		return diags
 	}
 	if !found {
-		diags.AddAttributeError(path.Root("group"), "Group not found", fmt.Sprintf("DSM has no group named %q.", group))
+		diags.AddAttributeError(
+			path.Root("group"),
+			"Group not found",
+			fmt.Sprintf("DSM has no group named %q.", group),
+		)
 		return diags
 	}
 	have, err := r.members(ctx, group)
@@ -297,7 +328,11 @@ func (r *GroupMembersResource) apply(ctx context.Context, group string, want []s
 	if err != nil {
 		diags.AddWarning(
 			"Members changed but not verified",
-			fmt.Sprintf("DSM accepted the change to %q, but reading its members back failed: %v", group, err),
+			fmt.Sprintf(
+				"DSM accepted the change to %q, but reading its members back failed: %v",
+				group,
+				err,
+			),
 		)
 		return diags
 	}
@@ -331,7 +366,8 @@ func (r *GroupMembersResource) Create(
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	resp.Diagnostics.Append(r.apply(ctx, plan.Group.ValueString(), memberNames(ctx, plan.Members))...)
+	resp.Diagnostics.Append(
+		r.apply(ctx, plan.Group.ValueString(), memberNames(ctx, plan.Members))...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -395,7 +431,8 @@ func (r *GroupMembersResource) Update(
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	resp.Diagnostics.Append(r.apply(ctx, plan.Group.ValueString(), memberNames(ctx, plan.Members))...)
+	resp.Diagnostics.Append(
+		r.apply(ctx, plan.Group.ValueString(), memberNames(ctx, plan.Members))...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -405,7 +442,11 @@ func (r *GroupMembersResource) Update(
 
 // Delete implements resource.Resource. The members stay as they are: the
 // resource stops managing them.
-func (r *GroupMembersResource) Delete(context.Context, resource.DeleteRequest, *resource.DeleteResponse) {
+func (r *GroupMembersResource) Delete(
+	context.Context,
+	resource.DeleteRequest,
+	*resource.DeleteResponse,
+) {
 }
 
 // ImportState implements resource.ResourceWithImportState.
@@ -424,11 +465,18 @@ func (r *GroupMembersResource) ImportState(
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), req.ID)...)
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("group"), req.ID)...)
 	resp.Diagnostics.Append(
-		resp.State.SetAttribute(ctx, path.Root("members"), types.SetValueMust(types.StringType, nil))...)
+		resp.State.SetAttribute(
+			ctx,
+			path.Root("members"),
+			types.SetValueMust(types.StringType, nil),
+		)...)
 }
 
 // ImportID implements resourcewrap.ImportIDer: the resource is imported by
 // the group's name.
-func (*GroupMembersResource) ImportID(ctx context.Context, state tfsdk.State) (string, diag.Diagnostics) {
+func (*GroupMembersResource) ImportID(
+	ctx context.Context,
+	state tfsdk.State,
+) (string, diag.Diagnostics) {
 	return util.ImportIDFrom(ctx, state, "id")
 }

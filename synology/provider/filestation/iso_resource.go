@@ -2,13 +2,14 @@ package filestation
 
 import (
 	"context"
-	"errors"
-	"fmt"
-	"path/filepath"
-
 	"crypto/md5"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+
 	"github.com/hashicorp/terraform-plugin-framework-timetypes/timetypes"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -28,7 +29,6 @@ import (
 	"github.com/synology-community/go-synology/pkg/util/form"
 	"github.com/synology-community/terraform-provider-synology/synology/util"
 	"github.com/synology-community/terraform-provider-synology/synology/webapi"
-	"strings"
 )
 
 // Ensure provider defined types fully satisfy framework interfaces.
@@ -101,7 +101,11 @@ func (f *IsoResource) build(ctx context.Context, data IsoResourceModel) ([]byte,
 }
 
 // write builds the image, uploads it and reads back what DSM has.
-func (f *IsoResource) write(ctx context.Context, data *IsoResourceModel, overwrite bool) diag.Diagnostics {
+func (f *IsoResource) write(
+	ctx context.Context,
+	data *IsoResourceModel,
+	overwrite bool,
+) diag.Diagnostics {
 	image, diags := f.build(ctx, *data)
 	if diags.HasError() {
 		return diags
@@ -112,7 +116,10 @@ func (f *IsoResource) write(ctx context.Context, data *IsoResourceModel, overwri
 		Content: string(image),
 	}, data.CreateParents.ValueBool(), overwrite)
 	if err != nil {
-		diags.AddError("Failed to upload file", fmt.Sprintf("Unable to upload file, got error: %s", err))
+		diags.AddError(
+			"Failed to upload file",
+			fmt.Sprintf("Unable to upload file, got error: %s", err),
+		)
 		return diags
 	}
 	sum := md5.Sum(image)
@@ -203,7 +210,10 @@ func (f *IsoResource) Read(
 			resp.State.RemoveResource(ctx)
 			return
 		}
-		resp.Diagnostics.AddError("Failed to get file", fmt.Sprintf("Unable to get file, got error: %s", err))
+		resp.Diagnostics.AddError(
+			"Failed to get file",
+			fmt.Sprintf("Unable to get file, got error: %s", err),
+		)
 		return
 	}
 	data.setTimes(file)

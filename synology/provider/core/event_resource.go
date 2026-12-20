@@ -580,7 +580,10 @@ func (p *EventResource) Schema(
 				Validators: []validator.List{
 					listvalidator.ValueStringsAre(
 						stringvalidator.LengthAtLeast(1),
-						stringvalidator.RegexMatches(regexp.MustCompile(`^[^\[\]]+$`), "must not contain [ or ]"),
+						stringvalidator.RegexMatches(
+							regexp.MustCompile(`^[^\[\]]+$`),
+							"must not contain [ or ]",
+						),
 					),
 				},
 			},
@@ -627,7 +630,8 @@ func (p *EventResource) ValidateConfig(
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if data.NotifyEnable.ValueBool() && !data.NotifyMail.IsUnknown() && data.NotifyMail.ValueString() == "" {
+	if data.NotifyEnable.ValueBool() && !data.NotifyMail.IsUnknown() &&
+		data.NotifyMail.ValueString() == "" {
 		resp.Diagnostics.AddAttributeError(
 			path.Root("notify_mail"),
 			"Missing notification email",

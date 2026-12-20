@@ -71,7 +71,9 @@ func (r *SharePermissionsResource) Schema(
 	resp *resource.SchemaResponse,
 ) {
 	accessValues := []validator.Map{
-		mapvalidator.ValueStringsAre(stringvalidator.OneOf(accessReadWrite, accessReadOnly, accessNoAccess)),
+		mapvalidator.ValueStringsAre(
+			stringvalidator.OneOf(accessReadWrite, accessReadOnly, accessNoAccess),
+		),
 	}
 	empty := mapdefault.StaticValue(types.MapValueMust(types.StringType, nil))
 	resp.Schema = schema.Schema{
@@ -164,9 +166,17 @@ func (r *SharePermissionsResource) permissionRows(
 	var answer struct {
 		Items []map[string]any `json:"items"`
 	}
-	err := webapi.CallInto(webapi.Repeatable(ctx), r.client, sharePermissionAPI, "list", 1, webapi.Params{
-		"name": share, "user_group_type": dsmType, "offset": 0, "limit": -1, "action": "enum",
-	}, &answer)
+	err := webapi.CallInto(
+		webapi.Repeatable(ctx),
+		r.client,
+		sharePermissionAPI,
+		"list",
+		1,
+		webapi.Params{
+			"name": share, "user_group_type": dsmType, "offset": 0, "limit": -1, "action": "enum",
+		},
+		&answer,
+	)
 	return answer.Items, err
 }
 
@@ -253,7 +263,9 @@ func (r *SharePermissionsResource) apply(
 				fmt.Sprintf(
 					"%s %q has custom rights on %q, which cannot be managed here. Change it in DSM to a plain "+
 						"permission first.",
-					kind, name, share,
+					kind,
+					name,
+					share,
 				),
 			)
 			continue
@@ -300,8 +312,14 @@ func (r *SharePermissionsResource) apply(
 	// DSM answers a write with success even where it does not apply it.
 	after, err := r.permissionRows(ctx, share, dsmType)
 	if err != nil {
-		diags.AddWarning("Permissions written but not verified",
-			fmt.Sprintf("DSM accepted the permissions on %q, but reading them back failed: %v", share, err))
+		diags.AddWarning(
+			"Permissions written but not verified",
+			fmt.Sprintf(
+				"DSM accepted the permissions on %q, but reading them back failed: %v",
+				share,
+				err,
+			),
+		)
 		return diags
 	}
 	var differing []string
@@ -319,7 +337,9 @@ func (r *SharePermissionsResource) apply(
 			fmt.Sprintf(
 				"DSM accepted the permissions on %q, but has a different one for %s %s. The next plan will show "+
 					"the difference.",
-				share, kind, strings.Join(differing, ", "),
+				share,
+				kind,
+				strings.Join(differing, ", "),
 			),
 		)
 	}
@@ -327,7 +347,10 @@ func (r *SharePermissionsResource) apply(
 }
 
 // write brings DSM to the plan.
-func (r *SharePermissionsResource) write(ctx context.Context, plan *SharePermissionsResourceModel) diag.Diagnostics {
+func (r *SharePermissionsResource) write(
+	ctx context.Context,
+	plan *SharePermissionsResourceModel,
+) diag.Diagnostics {
 	var diags diag.Diagnostics
 	share := plan.Share.ValueString()
 	for _, p := range principalTypes {
@@ -438,7 +461,11 @@ func (r *SharePermissionsResource) Update(
 
 // Delete implements resource.Resource. The permissions stay as they are: the
 // resource stops managing them.
-func (r *SharePermissionsResource) Delete(context.Context, resource.DeleteRequest, *resource.DeleteResponse) {
+func (r *SharePermissionsResource) Delete(
+	context.Context,
+	resource.DeleteRequest,
+	*resource.DeleteResponse,
+) {
 }
 
 // ImportState implements resource.ResourceWithImportState.
@@ -456,6 +483,9 @@ func (r *SharePermissionsResource) ImportState(
 
 // ImportID implements resourcewrap.ImportIDer: the resource is imported by
 // the shared folder's name.
-func (*SharePermissionsResource) ImportID(ctx context.Context, state tfsdk.State) (string, diag.Diagnostics) {
+func (*SharePermissionsResource) ImportID(
+	ctx context.Context,
+	state tfsdk.State,
+) (string, diag.Diagnostics) {
 	return util.ImportIDFrom(ctx, state, "id")
 }

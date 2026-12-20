@@ -52,7 +52,12 @@ func RequiresReplaceUnlessImportedInt64(sources ...string) planmodifier.Int64 {
 }
 
 // anySourceIn reports whether state holds any of the sources.
-func anySourceIn(ctx context.Context, state tfsdk.State, sources []string, diags *diag.Diagnostics) bool {
+func anySourceIn(
+	ctx context.Context,
+	state tfsdk.State,
+	sources []string,
+	diags *diag.Diagnostics,
+) bool {
 	for _, source := range sources {
 		var v attr.Value
 		diags.Append(state.GetAttribute(ctx, path.Root(source), &v)...)

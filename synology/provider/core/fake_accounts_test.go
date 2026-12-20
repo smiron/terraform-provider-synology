@@ -456,7 +456,10 @@ func (f *fakeAccounts) groupMemberList(c webapitest.Call) (any, int) {
 	users := []any{}
 	for name, user := range f.users {
 		if group == "users" || f.member[name][group] {
-			users = append(users, map[string]any{"name": name, "uid": user["uid"], "description": ""})
+			users = append(
+				users,
+				map[string]any{"name": name, "uid": user["uid"], "description": ""},
+			)
 		}
 	}
 	return map[string]any{"offset": 0, "total": len(users), "users": users}, 0

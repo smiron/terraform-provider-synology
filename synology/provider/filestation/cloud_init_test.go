@@ -29,12 +29,18 @@ resource "synology_filestation_cloud_init" "vm" {
 `
 	r.UnitTest(t, r.TestCase{
 		ProtoV6ProviderFactories: acctest.UnitProviderFactories(),
-		TerraformVersionChecks:   []tfversion.TerraformVersionCheck{tfversion.SkipBelow(tfversion.Version1_11_0)},
+		TerraformVersionChecks: []tfversion.TerraformVersionCheck{
+			tfversion.SkipBelow(tfversion.Version1_11_0),
+		},
 		Steps: []r.TestStep{
 			{
 				Config: config,
 				ConfigStateChecks: []statecheck.StateCheck{
-					statecheck.ExpectKnownValue(addr, tfjsonpath.New("user_data_wo"), knownvalue.Null()),
+					statecheck.ExpectKnownValue(
+						addr,
+						tfjsonpath.New("user_data_wo"),
+						knownvalue.Null(),
+					),
 				},
 				Check: func(*terraform.State) error {
 					uploads := fs.uploaded()
@@ -46,7 +52,10 @@ resource "synology_filestation_cloud_init" "vm" {
 						return err
 					}
 					if files["user-data"] != "#!/bin/sh\necho secret" {
-						return fmt.Errorf("user-data = %q: a script must be kept as it is", files["user-data"])
+						return fmt.Errorf(
+							"user-data = %q: a script must be kept as it is",
+							files["user-data"],
+						)
 					}
 					if files["vendor-data"] != "#cloud-config\ntimezone: Europe/London" {
 						return fmt.Errorf("vendor-data = %q", files["vendor-data"])

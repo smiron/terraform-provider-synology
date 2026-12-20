@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
@@ -26,7 +27,6 @@ import (
 	"github.com/synology-community/go-synology/pkg/util/form"
 	"github.com/synology-community/terraform-provider-synology/synology/util"
 	"github.com/synology-community/terraform-provider-synology/synology/webapi"
-	"strings"
 )
 
 type File struct {
@@ -86,7 +86,10 @@ func (f *CloudInitResource) write(
 		VendorData:    data.VendorData.ValueString(),
 	})
 	if err != nil {
-		diags.AddError("Failed to create ISO", fmt.Sprintf("Unable to create ISO, got error: %s", err))
+		diags.AddError(
+			"Failed to create ISO",
+			fmt.Sprintf("Unable to create ISO, got error: %s", err),
+		)
 		return diags
 	}
 	p := data.Path.ValueString()
@@ -95,7 +98,10 @@ func (f *CloudInitResource) write(
 		Content: string(image),
 	}, data.CreateParents.ValueBool(), overwrite)
 	if err != nil {
-		diags.AddError("Failed to upload file", fmt.Sprintf("Unable to upload file, got error: %s", err))
+		diags.AddError(
+			"Failed to upload file",
+			fmt.Sprintf("Unable to upload file, got error: %s", err),
+		)
 		return diags
 	}
 	file, err := f.client.Get(webapi.Repeatable(ctx), p)
@@ -181,7 +187,10 @@ func (f *CloudInitResource) Read(
 			resp.State.RemoveResource(ctx)
 			return
 		}
-		resp.Diagnostics.AddError("Failed to get file", fmt.Sprintf("Unable to get file, got error: %s", err))
+		resp.Diagnostics.AddError(
+			"Failed to get file",
+			fmt.Sprintf("Unable to get file, got error: %s", err),
+		)
 		return
 	}
 	data.setTimes(file)
@@ -201,8 +210,10 @@ func (f *CloudInitResource) Update(
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	contentChanged := !plan.MetaData.Equal(state.MetaData) || !plan.UserData.Equal(state.UserData) ||
-		!plan.NetworkConfig.Equal(state.NetworkConfig) || !plan.VendorData.Equal(state.VendorData) ||
+	contentChanged := !plan.MetaData.Equal(state.MetaData) ||
+		!plan.UserData.Equal(state.UserData) ||
+		!plan.NetworkConfig.Equal(state.NetworkConfig) ||
+		!plan.VendorData.Equal(state.VendorData) ||
 		!plan.UserDataWOVersion.Equal(state.UserDataWOVersion)
 	if !contentChanged {
 		plan.AccessTime, plan.ModifiedTime = state.AccessTime, state.ModifiedTime
@@ -292,7 +303,10 @@ See [examples/resources/synology_filestation_cloud_init](https://github.com/syno
 					"`user_data_wo` is required.",
 				Optional: true,
 				Validators: []validator.String{
-					stringvalidator.ExactlyOneOf(path.MatchRoot("user_data"), path.MatchRoot("user_data_wo")),
+					stringvalidator.ExactlyOneOf(
+						path.MatchRoot("user_data"),
+						path.MatchRoot("user_data_wo"),
+					),
 				},
 			},
 			"user_data_wo": schema.StringAttribute{

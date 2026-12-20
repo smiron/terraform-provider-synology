@@ -150,7 +150,11 @@ resource "synology_settings_smb" "this" {
 				s,
 				api,
 				// enable_samba goes with every write: DSM refuses one without it.
-				map[string]string{"smb_min_protocol": "1", "smb_encrypt_transport": "2", "enable_samba": "true"},
+				map[string]string{
+					"smb_min_protocol":      "1",
+					"smb_encrypt_transport": "2",
+					"enable_samba":          "true",
+				},
 			),
 			ConfigStateChecks: []statecheck.StateCheck{
 				statecheck.ExpectKnownValue(

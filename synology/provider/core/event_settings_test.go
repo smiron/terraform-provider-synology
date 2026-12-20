@@ -15,10 +15,16 @@ import (
 func TestEvent_ImportReadsItsSettings(t *testing.T) {
 	s := webapitest.New(t)
 	newFakeEvents(s, map[string]any{
-		"task_name": "start db", "event": "bootup", "enable": false,
-		"operation": "echo start", "operation_type": "script", "owner": map[string]any{"0": "backup"},
-		"depend_on_task": "[mount][network]", "notify_enable": true, "notify_if_error": true,
-		"notify_mail": "ops@example.com",
+		"task_name":       "start db",
+		"event":           "bootup",
+		"enable":          false,
+		"operation":       "echo start",
+		"operation_type":  "script",
+		"owner":           map[string]any{"0": "backup"},
+		"depend_on_task":  "[mount][network]",
+		"notify_enable":   true,
+		"notify_if_error": true,
+		"notify_mail":     "ops@example.com",
 	})
 	config := s.ProviderBlock("skip_cert_check = true\n  allow_script_tasks = true") + `
 resource "synology_core_event" "db" {

@@ -65,7 +65,11 @@ func newFileStore(s *webapitest.Server) *fileStore {
 		}
 		return map[string]any{"files": list, "total": len(list), "offset": 0}, 0
 	})
-	s.Handle(fileMD5API, "start", func(webapitest.Call) (any, int) { return map[string]any{"taskid": "md5"}, 0 })
+	s.Handle(
+		fileMD5API,
+		"start",
+		func(webapitest.Call) (any, int) { return map[string]any{"taskid": "md5"}, 0 },
+	)
 	s.Handle(fileMD5API, "status", func(webapitest.Call) (any, int) {
 		return map[string]any{"finished": true, "md5": "0123456789abcdef0123456789abcdef"}, 0
 	})
@@ -79,7 +83,11 @@ func newFileStore(s *webapitest.Server) *fileStore {
 		}
 		return map[string]any{"taskid": "delete"}, 0
 	})
-	s.Handle(fileDeleteAPI, "status", func(webapitest.Call) (any, int) { return map[string]any{"finished": true}, 0 })
+	s.Handle(
+		fileDeleteAPI,
+		"status",
+		func(webapitest.Call) (any, int) { return map[string]any{"finished": true}, 0 },
+	)
 	return fs
 }
 
@@ -107,15 +115,21 @@ func TestFile_UploadsBase64ContentByteForByte(t *testing.T) {
 
 	r.UnitTest(t, r.TestCase{
 		ProtoV6ProviderFactories: acctest.UnitProviderFactories(),
-		Steps: []r.TestStep{{
-			Config: binConfig(s, fmt.Sprintf("content_base64 = %q", base64.StdEncoding.EncodeToString(content))),
-			Check: func(*terraform.State) error {
-				if got := fs.uploaded(); len(got) != 1 || !bytes.Equal([]byte(got[0]), content) {
-					return fmt.Errorf("uploaded %q, want %q", got, content)
-				}
-				return nil
+		Steps: []r.TestStep{
+			{
+				Config: binConfig(
+					s,
+					fmt.Sprintf("content_base64 = %q", base64.StdEncoding.EncodeToString(content)),
+				),
+				Check: func(*terraform.State) error {
+					if got := fs.uploaded(); len(got) != 1 ||
+						!bytes.Equal([]byte(got[0]), content) {
+						return fmt.Errorf("uploaded %q, want %q", got, content)
+					}
+					return nil
+				},
 			},
-		}},
+		},
 	})
 }
 
@@ -125,12 +139,18 @@ func TestFile_WriteOnlyContentIsUploadedOnlyWhenItsVersionChanges(t *testing.T) 
 
 	r.UnitTest(t, r.TestCase{
 		ProtoV6ProviderFactories: acctest.UnitProviderFactories(),
-		TerraformVersionChecks:   []tfversion.TerraformVersionCheck{tfversion.SkipBelow(tfversion.Version1_11_0)},
+		TerraformVersionChecks: []tfversion.TerraformVersionCheck{
+			tfversion.SkipBelow(tfversion.Version1_11_0),
+		},
 		Steps: []r.TestStep{
 			{
 				Config: binConfig(s, "content_wo = \"secret-1\"\n  content_wo_version = 1"),
 				ConfigStateChecks: []statecheck.StateCheck{
-					statecheck.ExpectKnownValue(binAddr, tfjsonpath.New("content_wo"), knownvalue.Null()),
+					statecheck.ExpectKnownValue(
+						binAddr,
+						tfjsonpath.New("content_wo"),
+						knownvalue.Null(),
+					),
 				},
 			},
 			{

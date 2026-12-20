@@ -87,14 +87,24 @@ var pages = []page{
 			{
 				"smb3_directory_leasing",
 				"Enable SMB3 directory leasing. Its scope is sent with it, since DSM otherwise resets it.",
-				withCodec{flagOf("enable_smb3_directory_leasing"), at("smb3_directory_leasing_scope")},
+				withCodec{
+					flagOf("enable_smb3_directory_leasing"),
+					at("smb3_directory_leasing_scope"),
+				},
 			},
 			{
 				"smb3_directory_leasing_scope",
 				"Where SMB3 directory leasing applies: `home_only` or `all`.",
-				enumCodec{at("smb3_directory_leasing_scope"), []choice{{"home_only", "home_only"}, {"all", "all"}}},
+				enumCodec{
+					at("smb3_directory_leasing_scope"),
+					[]choice{{"home_only", "home_only"}, {"all", "all"}},
+				},
 			},
-			{"veto_files_enabled", "Hide and block the files that match veto_files.", flagOf("enable_vetofile")},
+			{
+				"veto_files_enabled",
+				"Hide and block the files that match veto_files.",
+				flagOf("enable_vetofile"),
+			},
 			{
 				"veto_files",
 				"Patterns of the files to veto, such as `*.tmp` or `Thumbs.db`. DSM keeps the patterns it has " +
@@ -111,9 +121,21 @@ var pages = []page{
 				"Map characters macOS allows and Windows does not, so that macOS clients can use such file names.",
 				flagOf("enable_syno_catia"),
 			},
-			{"mac_fruit_locking", "Enable file locking for macOS clients (vfs_fruit).", flagOf("enable_fruit_locking")},
-			{"async_read", "Enable asynchronous read. SMB3 Multichannel needs it.", flagOf("enable_aio_read")},
-			{"strict_sync", "Write data to disk at each client's request (strict sync).", flagOf("enable_strict_sync")},
+			{
+				"mac_fruit_locking",
+				"Enable file locking for macOS clients (vfs_fruit).",
+				flagOf("enable_fruit_locking"),
+			},
+			{
+				"async_read",
+				"Enable asynchronous read. SMB3 Multichannel needs it.",
+				flagOf("enable_aio_read"),
+			},
+			{
+				"strict_sync",
+				"Write data to disk at each client's request (strict sync).",
+				flagOf("enable_strict_sync"),
+			},
 			{
 				"strict_allocate_disabled",
 				"Do not reserve disk space for a file when a client writes it.",
@@ -123,14 +145,26 @@ var pages = []page{
 			{"wildcard_search", "Enable wildcard search.", flagOf("syno_wildcard_search")},
 			{"change_notify", "Notify clients of changes to files.", flagOf("enable_synotify")},
 			{"debug_log", "Enable debug logging.", flagOf("enable_enhance_log")},
-			{"performance_chart", "Collect SMB performance data for Resource Monitor.", flagOf("enable_perf_chart")},
+			{
+				"performance_chart",
+				"Collect SMB performance data for Resource Monitor.",
+				flagOf("enable_perf_chart"),
+			},
 			{
 				"reset_on_zero_vc",
 				"Close a client's other connections when it connects again (reset on zero VC).",
 				flagOf("enable_reset_on_zero_vc"),
 			},
-			{"previous_versions_disabled", "Hide Previous Versions from Windows clients.", flagOf("disable_shadow_copy")},
-			{"apply_default_umask", "Apply the default UNIX permission mask.", flagOf("enable_mask")},
+			{
+				"previous_versions_disabled",
+				"Hide Previous Versions from Windows clients.",
+				flagOf("disable_shadow_copy"),
+			},
+			{
+				"apply_default_umask",
+				"Apply the default UNIX permission mask.",
+				flagOf("enable_mask"),
+			},
 		},
 	},
 	{

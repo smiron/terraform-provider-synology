@@ -15,16 +15,27 @@ import (
 
 // algorithm is one entry of DSM's list of SSH algorithms.
 func algorithm(name string, inUse bool) map[string]any {
-	return map[string]any{"name": name, "in_use": inUse, "hardware_support": false, "security_level": 2}
+	return map[string]any{
+		"name":             name,
+		"in_use":           inUse,
+		"hardware_support": false,
+		"security_level":   2,
+	}
 }
 
 func sshDSM(s *webapitest.Server) {
 	s.SetVersion(terminal, 3)
 	s.Settings(terminal, "get", "set", map[string]any{
-		"enable_ssh": true, "ssh_port": 22, "enable_telnet": false, "forbid_console": false,
-		"ssh_cipher": []any{algorithm("aes128-ctr", true), algorithm("aes256-gcm@openssh.com", false)},
-		"ssh_kex":    []any{algorithm("curve25519-sha256", true)},
-		"ssh_mac":    []any{algorithm("hmac-sha2-256", true), algorithm("hmac-md5", true)},
+		"enable_ssh":     true,
+		"ssh_port":       22,
+		"enable_telnet":  false,
+		"forbid_console": false,
+		"ssh_cipher": []any{
+			algorithm("aes128-ctr", true),
+			algorithm("aes256-gcm@openssh.com", false),
+		},
+		"ssh_kex": []any{algorithm("curve25519-sha256", true)},
+		"ssh_mac": []any{algorithm("hmac-sha2-256", true), algorithm("hmac-md5", true)},
 	})
 }
 
@@ -51,8 +62,13 @@ func TestTerminal_SSHAlgorithmsAreTheNamesInUse(t *testing.T) {
 		}),
 		ConfigStateChecks: []statecheck.StateCheck{
 			// Left out: read from DSM, as the names in use.
-			statecheck.ExpectKnownValue(addr, tfjsonpath.New("ssh_kex_algorithms"),
-				knownvalue.ListExact([]knownvalue.Check{knownvalue.StringExact("curve25519-sha256")})),
+			statecheck.ExpectKnownValue(
+				addr,
+				tfjsonpath.New("ssh_kex_algorithms"),
+				knownvalue.ListExact(
+					[]knownvalue.Check{knownvalue.StringExact("curve25519-sha256")},
+				),
+			),
 		},
 	})
 }

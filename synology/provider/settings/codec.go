@@ -570,8 +570,18 @@ func (c algorithmsCodec) encode(v attr.Value, params, current map[string]any) er
 
 func (c algorithmsCodec) sample(dsm map[string]any) {
 	c.at.sample(dsm, []any{
-		map[string]any{"name": "sample", "in_use": true, "hardware_support": false, "security_level": 2},
-		map[string]any{"name": "unused", "in_use": false, "hardware_support": false, "security_level": 0},
+		map[string]any{
+			"name":             "sample",
+			"in_use":           true,
+			"hardware_support": false,
+			"security_level":   2,
+		},
+		map[string]any{
+			"name":             "unused",
+			"in_use":           false,
+			"hardware_support": false,
+			"security_level":   0,
+		},
 	})
 }
 
@@ -616,13 +626,17 @@ func (c slashListCodec) encode(v attr.Value, params, current map[string]any) err
 	var b strings.Builder
 	for i, e := range l.Elements() {
 		s, ok := e.(types.String)
-		if !ok || s.IsNull() || s.IsUnknown() || s.ValueString() == "" || strings.Contains(s.ValueString(), "/") {
+		if !ok || s.IsNull() || s.IsUnknown() || s.ValueString() == "" ||
+			strings.Contains(s.ValueString(), "/") {
 			return fmt.Errorf("%s[%d]: each pattern must be text without a slash", c.at, i)
 		}
 		b.WriteString("/" + s.ValueString())
 	}
 	if b.Len() == 0 {
-		return fmt.Errorf("%s: DSM keeps the patterns it has when given none; to stop using them, turn them off", c.at)
+		return fmt.Errorf(
+			"%s: DSM keeps the patterns it has when given none; to stop using them, turn them off",
+			c.at,
+		)
 	}
 	c.at.set(params, current, b.String()+"/")
 	return nil
