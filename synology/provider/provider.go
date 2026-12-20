@@ -239,7 +239,8 @@ func (p *SynologyProvider) Schema(
 			},
 			"allow_script_tasks": schema.BoolAttribute{
 				MarkdownDescription: "Allow creating and changing Task Scheduler tasks (`synology_core_task`, " +
-					"`synology_core_event`), and running them. A task runs its script with every right of its owner, " +
+					"`synology_core_event`), and running them (their `run` argument, the `synology_core_task_run` action). " +
+					"A task runs its script with every right of its owner, " +
 					"so this is off by default. Destroying a task, and reading one, need no opt-in. Can be specified " +
 					"with the `SYNOLOGY_ALLOW_SCRIPT_TASKS` environment variable.",
 				Optional: true,
@@ -606,6 +607,7 @@ func (p *SynologyProvider) Functions(ctx context.Context) []func() function.Func
 func (p *SynologyProvider) Actions(ctx context.Context) []func() action.Action {
 	var resp []func() action.Action
 	resp = append(resp, container.Actions()...)
+	resp = append(resp, core.Actions()...)
 	return resp
 }
 

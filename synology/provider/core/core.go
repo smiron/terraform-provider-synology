@@ -1,6 +1,7 @@
 package core
 
 import (
+	"github.com/hashicorp/terraform-plugin-framework/action"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 )
@@ -83,5 +84,13 @@ func DataSources() []func() datasource.DataSource {
 		NewTimeZonesDataSource,
 		NewDDNSExternalAddressDataSource,
 		NewConfigurationBackupDataSource,
+	}
+}
+
+func Actions() []func() action.Action {
+	return []func() action.Action{
+		NewTaskRunAction,
+		NewRecycleBinEmptyAction,
+		NewPermissionReportAction,
 	}
 }
