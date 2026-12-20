@@ -326,6 +326,189 @@ var pages = []page{
 			{"enabled", "Enable WS-Discovery.", flagOf("enable_wstransfer")},
 		},
 	},
+	{
+		name:  "nfs_advanced",
+		where: "Control Panel > File Services > NFS > Advanced Settings",
+		about: "DSM takes the whole dialog in every write, so a write also sends the settings that are not " +
+			"configured, as DSM has them. DSM restarts NFS when the custom ports change while it runs. The " +
+			"NFSv4 domain, the packet sizes and the UNIX permissions are the same settings NFS's own page shows.",
+		api:     "SYNO.Core.FileServ.NFS.AdvancedSetting",
+		version: 1,
+		// DSM refuses a write without the whole dialog (error 2301).
+		carry: []string{
+			"custom_port_enable", "statd_port", "nlm_port", "read_size", "write_size",
+			"nfs_v4_domain", "unix_pri_enable",
+		},
+		// DSM answers custom_port_enable as 0 or 1 but refuses it back as a
+		// number (error 2301).
+		prepare: nfsAdvancedFlag,
+		ports:   []string{"statd_port", "nlm_port"},
+		fields: []field{
+			{
+				"custom_ports_enabled",
+				"Configure custom ports for statd and nlockmgr: statd_port and nlm_port, rather than ports the " +
+					"system picks. Set both ports with it.",
+				flagOf("custom_port_enable"),
+			},
+			{
+				"statd_port",
+				"The statd port, used while custom_ports_enabled is true; DSM reports 0 while it has none. Not " +
+					"DSM's web ports 5000 and 5001, nor the port the provider connects to, and not nlm_port.",
+				servicePort("statd_port"),
+			},
+			{
+				"nlm_port",
+				"The nlockmgr port, used while custom_ports_enabled is true; DSM reports 0 while it has none. Not " +
+					"DSM's web ports 5000 and 5001, nor the port the provider connects to, and not statd_port.",
+				servicePort("nlm_port"),
+			},
+			{
+				"read_size",
+				"Read packet size for NFS over UDP, in bytes: 4096, 8192, 16384 or 32768.",
+				intCodec{at: at("read_size"), oneOf: nfsPacketSizes},
+			},
+			{
+				"write_size",
+				"Write packet size for NFS over UDP, in bytes: 4096, 8192, 16384 or 32768.",
+				intCodec{at: at("write_size"), oneOf: nfsPacketSizes},
+			},
+			{
+				"nfsv4_domain",
+				"NFSv4 domain, at most 512 characters; empty for DSM's default. It is the same setting as " +
+					"`synology_settings_nfs`'s `nfsv4_domain`: set it in only one of the two.",
+				stringCodec{at: at("nfs_v4_domain"), maxLen: 512},
+			},
+			{
+				"apply_default_umask",
+				"Apply the default UNIX permission mask to new files.",
+				flagOf("unix_pri_enable"),
+			},
+		},
+	},
+	{
+		name:  "rsync",
+		where: "Control Panel > File Services > rsync",
+		about: "The rsync service, through which other servers back up to this NAS. Rsync over SSH uses the " +
+			"port of DSM's SSH service, which `synology_settings_terminal` manages.",
+		api:     "SYNO.Backup.Service.NetworkBackup",
+		version: 1,
+		// DSM reads a write without enable as enable = false, and its own
+		// page sends the two switches together.
+		carry: []string{"enable", "enable_rsync_account"},
+		fields: []field{
+			{"enabled", "Enable rsync service.", flagOf("enable")},
+			{
+				"accounts_enabled",
+				"Enable rsync accounts: rsync clients sign in with passwords for rsync only, not with DSM's.",
+				flagOf("enable_rsync_account"),
+			},
+		},
+	},
+	{
+		name:  "ftp_security",
+		where: "Control Panel > File Services > FTP > Advanced Settings",
+		about: "Who may use FTP and where they are kept. Anonymous FTP lets anyone who can reach the FTP " +
+			"service in without a password: keep it off on a NAS reachable from the internet. Which users are " +
+			"kept to which folder is not managed here.",
+		api:     "SYNO.Core.FileServ.FTP.Security",
+		version: 1,
+		fields: []field{
+			{
+				"chroot_users",
+				"Change user root directories: keep FTP users in the folders DSM's rules give them.",
+				flagOf("user_chroot"),
+			},
+			{"anonymous_enabled", "Enable anonymous FTP.", flagOf("anonymous")},
+			{
+				"anonymous_chroot",
+				"Keep anonymous users in anonymous_chroot_share.",
+				flagOf("anonymous_chroot"),
+			},
+			{
+				"anonymous_chroot_share",
+				"The shared folder anonymous users are kept in, by name. It must be one DSM offers for " +
+					"anonymous FTP, as its own page lists them (error 1905 otherwise); a new shared folder is not.",
+				textOf("anonymous_chroot_share"),
+			},
+			{
+				"apply_default_umask",
+				"Apply the default UNIX permission mask to files uploaded over FTP.",
+				flagOf("enable_umask"),
+			},
+		},
+	},
+	{
+		name:  "tftp",
+		where: "Control Panel > File Services > Advanced > TFTP",
+		about: "**TFTP has no sign-in:** every client in the allowed range can read the root folder, and with " +
+			"`read_write` change and overwrite what is in it. DSM's default range, `0.0.0.0` to " +
+			"`255.255.255.255`, allows every client: set a narrow range before turning TFTP on, choose a root " +
+			"folder that holds only what TFTP clients need, and keep TFTP (UDP port 69) unreachable from the " +
+			"internet. DSM keeps the root folder once it has one, also when TFTP is turned off.",
+		api:     "SYNO.Core.TFTP",
+		version: 1,
+		fields: []field{
+			{
+				"enabled",
+				"Enable TFTP service. DSM needs root_folder to turn it on (error 6006).",
+				flagOf("enable"),
+			},
+			{
+				"root_folder",
+				"The folder TFTP clients see, as a path on the NAS such as `/media/tftp`; it must exist (error " +
+					"6013 otherwise). DSM reports an empty path while it has none, and keeps one once set.",
+				sharePathCodec{at("root_path")},
+			},
+			{
+				"permission",
+				"What TFTP clients may do: read files only, or also write them.",
+				enumCodec{at("permission"), []choice{{"read_only", "r"}, {"read_write", "rw"}}},
+			},
+			{
+				"allowed_clients_start",
+				"The first IPv4 address of the clients allowed to connect.",
+				ipv4Codec("startip"),
+			},
+			{
+				"allowed_clients_end",
+				"The last IPv4 address of the clients allowed to connect.",
+				ipv4Codec("endip"),
+			},
+			{"log_enabled", "Enable TFTP transfer logs.", flagOf("enable_log")},
+			{
+				"timeout",
+				"Seconds without an answer before a packet is sent again, 1 to 255.",
+				intCodec{at: at("timeout"), lo: ptr(1), hi: ptr(255)},
+			},
+		},
+	},
+	{
+		name:  "transfer_log",
+		where: "Control Panel > File Services",
+		about: "Each file service's option to log file transfers, which Log Center shows. Which SMB " +
+			"operations are logged is not managed here. DSM's TFTP page sets `tftp` together with " +
+			"`synology_settings_tftp`'s `log_enabled`; they are separate settings in DSM.",
+		api:     "SYNO.Core.SyslogClient.FileTransfer",
+		version: 1,
+		fields: []field{
+			{"smb", "Log SMB transfers.", flagOf("cifs")},
+			{"afp", "Log AFP transfers.", flagOf("afp")},
+			{"ftp", "Log FTP transfers.", flagOf("ftp")},
+			{"tftp", "Log TFTP transfers.", flagOf("tftp")},
+			{"file_station", "Log File Station transfers.", flagOf("filestation")},
+			{"webdav", "Log WebDAV transfers.", flagOf("webdav")},
+		},
+	},
+	{
+		name:    "reflink_copy",
+		where:   "Control Panel > File Services > Advanced",
+		about:   "Reflink copy: on a Btrfs volume, a copy shares the original's data blocks until either changes.",
+		api:     "SYNO.Core.FileServ.ReflinkCopy",
+		version: 1,
+		fields: []field{
+			{"enabled", "Enable reflink copy.", flagOf("reflink_copy_enable")},
+		},
+	},
 
 	// --- User & Group --------------------------------------------------------
 	{
@@ -795,6 +978,19 @@ var pages = []page{
 			},
 		},
 	},
+	{
+		name:  "ntp_server",
+		where: "Control Panel > Regional Options > NTP Service",
+		about: "DSM as a time server for other devices on the network.",
+		api:   "SYNO.Core.Region.NTP.Server", version: 1,
+		fields: []field{
+			{
+				"enabled",
+				"Enable NTP service: other devices may set their clocks from DSM, over UDP port 123.",
+				flagOf("enable"),
+			},
+		},
+	},
 
 	// --- Hardware & Power ----------------------------------------------------
 	{
@@ -1026,6 +1222,110 @@ var pages = []page{
 			},
 		},
 	},
+	{
+		name:  "resource_monitor",
+		where: "Resource Monitor > Settings",
+		api:   "SYNO.ResourceMonitor.Setting", version: 1,
+		fields: []field{
+			{
+				"history_enabled",
+				"Keep the history of resource usage, so that Resource Monitor can show past days.",
+				flagOf("enable_history"),
+			},
+		},
+	},
+	{
+		name:  "universal_search",
+		where: "Universal Search > Settings",
+		about: "It needs the Universal Search package: without it, DSM has no such API.",
+		api:   "SYNO.Finder.Settings", version: 1,
+		// A write takes the settings as one data object, and whole, as
+		// DSM's own page sends them.
+		wrap: "data",
+		carry: []string{
+			"enable_keyword_filter", "enable_preload_indices", "enable_cppjieba_dict",
+			"enable_vmtouch", "vmtouch_reserve_mem", "display_vmtouch_option",
+		},
+		fields: []field{
+			{
+				"keyword_filter",
+				"Leave common words out of searches.",
+				flagOf("enable_keyword_filter"),
+			},
+			{
+				"preload_indices",
+				"Load the indexes into memory ahead of searches, for faster results.",
+				flagOf("enable_preload_indices"),
+			},
+			{
+				"chinese_dictionary",
+				"Split Chinese text into words with a dictionary.",
+				flagOf("enable_cppjieba_dict"),
+			},
+			{
+				"keep_indexes_in_memory",
+				"Lock the index files in memory (vmtouch).",
+				flagOf("enable_vmtouch"),
+			},
+			{
+				"reserved_memory",
+				"The memory kept free while index files are locked in memory, as Universal Search counts it; 30 " +
+					"by default.",
+				atLeast("vmtouch_reserve_mem", 0),
+			},
+		},
+	},
+
+	// --- Indexing Service ----------------------------------------------------
+	{
+		name:  "media_indexing_schedule",
+		where: "Control Panel > Indexing Service",
+		about: "When DSM indexes photos, music and videos. A write sends the mode, and in `schedule` mode the " +
+			"days, start hour and duration with it, as DSM takes the schedule whole.",
+		api:     "SYNO.Core.MediaIndexing.Scheduler",
+		version: 1,
+		// DSM takes the mode alone for always, or the whole schedule.
+		carry:   []string{"mode"},
+		prepare: completeIndexingSchedule,
+		fields: []field{
+			{
+				"mode",
+				"Index whenever files change, or only within the schedule below.",
+				enumCodec{at("mode"), []choice{{"always", "always"}, {"schedule", "schedule"}}},
+			},
+			{
+				"days",
+				"In `schedule` mode, the days indexing runs.",
+				weekCodec{at("week")},
+			},
+			{
+				"start_hour",
+				"In `schedule` mode, the hour indexing starts, 0 to 23.",
+				intCodec{at: at("start", "hour"), lo: ptr(0), hi: ptr(23)},
+			},
+			{
+				"duration_hours",
+				"In `schedule` mode, how many hours indexing runs, 1 to 24.",
+				intCodec{at: at("duration"), lo: ptr(1), hi: ptr(24)},
+			},
+		},
+	},
+	{
+		name:  "media_thumbnail_quality",
+		where: "Control Panel > Indexing Service",
+		about: "The quality of the thumbnails DSM makes of photos and videos.",
+		api:   "SYNO.Core.MediaIndexing.ThumbnailQuality", version: 1,
+		fields: []field{
+			{
+				"quality",
+				"Thumbnail quality.",
+				enumCodec{
+					at("thumbnail_quality"),
+					[]choice{{"normal", "normal"}, {"high", "high"}},
+				},
+			},
+		},
+	},
 
 	// --- Info Center ---------------------------------------------------------
 	{
@@ -1034,6 +1334,43 @@ var pages = []page{
 		api:   "SYNO.Core.DataCollect", version: 1,
 		fields: []field{
 			{"enabled", "Enable sending device analytics to Synology.", flagOf("enable")},
+		},
+	},
+
+	// --- Support Center ------------------------------------------------------
+	{
+		name:  "remote_support",
+		where: "Support Center > Support Services",
+		about: "**Turning `enabled` on opens this NAS to Synology's support staff:** they can then reach DSM " +
+			"remotely, from outside your network. The provider writes it only when configuration sets " +
+			"`enabled`; left out, it is only read. Set `enabled = false` for a hardened NAS, and turn it on only " +
+			"for the time of a support case. The diagnostic switches of the same page are not managed.",
+		api:     "SYNO.Core.SupportForm.Service",
+		version: 1,
+		fields: []field{
+			{
+				"enabled",
+				"Allow Synology Technical Support to access this NAS remotely. `true` opens the NAS to them.",
+				flagOf("enable_support_channel"),
+			},
+		},
+	},
+	{
+		name:  "fast_support",
+		where: "Support Center > Support Services",
+		about: "Lets Synology support collect system information from this NAS, which sends data about it to " +
+			"Synology; it needs a Synology Account signed in to DSM. The provider writes it only when " +
+			"configuration sets `enabled` to a value DSM does not have: DSM refuses a write of the value it " +
+			"has (error 10002). DSM offers version 2 of the API, but its get fails there, so version 1 is used.",
+		api:     "SYNO.SupportService.Setting",
+		version: 1,
+		fields: []field{
+			{
+				"enabled",
+				"Allow Synology support to collect system information. `true` sends data about the NAS to " +
+					"Synology.",
+				flagOf("fast_support"),
+			},
 		},
 	},
 
@@ -1189,6 +1526,73 @@ var packageAutoUpdate = combinedCodec{
 }
 
 func ptr(n int64) *int64 { return &n }
+
+// servicePort is the port of a service of the NAS: one DSM's web server does
+// not use by default.
+func servicePort(key string) intCodec {
+	c := portCodec(key)
+	c.noneOf = []int64{5000, 5001}
+	return c
+}
+
+// ipv4Pattern matches an IPv4 address.
+var ipv4Pattern = regexp.MustCompile(
+	`^((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$`,
+)
+
+func ipv4Codec(key string) stringCodec {
+	return stringCodec{at: at(key), pattern: ipv4Pattern, example: "192.0.2.10"}
+}
+
+// nfsPacketSizes are the packet sizes DSM offers for NFS over UDP.
+var nfsPacketSizes = []int64{4096, 8192, 16384, 32768}
+
+// nfsAdvancedFlag sends custom_port_enable as a bool: DSM answers it as 0 or
+// 1, but refuses it back as a number (error 2301).
+func nfsAdvancedFlag(params, _ map[string]any) {
+	v, ok := params["custom_port_enable"]
+	if !ok {
+		return
+	}
+	if _, isBool := v.(bool); isBool {
+		return
+	}
+	if n, err := asInt(v); err == nil {
+		params["custom_port_enable"] = n != 0
+	}
+}
+
+// indexingScheduleKeys are the keys of the media indexing schedule besides
+// its mode.
+var indexingScheduleKeys = []string{"week", "start", "duration"}
+
+// completeIndexingSchedule sends the schedule whole when a write is in
+// schedule mode or sends any part of it: DSM takes the mode alone for
+// always, or the mode with the days, start and duration.
+func completeIndexingSchedule(params, current map[string]any) {
+	partial := params["mode"] == "schedule"
+	for _, k := range indexingScheduleKeys {
+		if _, set := params[k]; set {
+			partial = true
+		}
+	}
+	if !partial {
+		return
+	}
+	for _, k := range indexingScheduleKeys {
+		if _, set := params[k]; set {
+			continue
+		}
+		have, ok := current[k]
+		if !ok {
+			continue
+		}
+		if obj, isObj := have.(map[string]any); isObj {
+			have = copyObject(obj)
+		}
+		params[k] = have
+	}
+}
 
 // Resources returns a resource for every page.
 func Resources() []func() resource.Resource {

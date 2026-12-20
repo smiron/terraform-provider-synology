@@ -215,6 +215,9 @@ type intCodec struct {
 	// asString is set where DSM keeps the number as text, such as "80".
 	asString bool
 	lo, hi   *int64
+	// oneOf, if set, lists the only values DSM accepts; noneOf lists values
+	// it must not be given.
+	oneOf, noneOf []int64
 }
 
 func between(lo, hi int64) (*int64, *int64) { return &lo, &hi }
@@ -253,6 +256,10 @@ func (c intCodec) encode(v attr.Value, params, current map[string]any) error {
 }
 
 func (c intCodec) sample(dsm map[string]any) {
+	if len(c.oneOf) > 0 {
+		c.at.sample(dsm, c.encodeValue(c.oneOf[0]))
+		return
+	}
 	n := int64(7)
 	if c.lo != nil && n < *c.lo {
 		n = *c.lo
@@ -271,6 +278,8 @@ type stringCodec struct {
 	// value that matches it.
 	pattern *regexp.Regexp
 	example string
+	// maxLen, if above 0, is the most characters DSM takes.
+	maxLen int
 }
 
 func (c stringCodec) kind() kind              { return kindString }
@@ -681,3 +690,116 @@ func (c withCodec) encode(v attr.Value, params, current map[string]any) error {
 	}
 	return nil
 }
+
+// --- days of the week as seven flags ----------------------------------------
+
+// weekDays are the days of the week, in the order DSM lists their flags.
+var weekDays = []string{
+	"sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
+}
+
+// weekCodec is a set of days of the week that DSM keeps as a list of seven
+// flags, Sunday first.
+type weekCodec struct{ at keyPath }
+
+func (c weekCodec) kind() kind              { return kindStringSet }
+func (c weekCodec) keys() []string          { return []string{c.at.String()} }
+func (c weekCodec) allowed() []string       { return weekDays }
+func (c weekCodec) bounds() (lo, hi *int64) { return nil, nil }
+
+func (c weekCodec) decode(dsm map[string]any) (attr.Value, error) {
+	raw, ok := c.at.get(dsm)
+	if !ok || raw == nil {
+		return types.SetNull(types.StringType), nil
+	}
+	flags, ok := raw.([]any)
+	if !ok || len(flags) != len(weekDays) {
+		return nil, fmt.Errorf("%s: %v is not a flag for each day of the week", c.at, raw)
+	}
+	elems := []attr.Value{}
+	for i, f := range flags {
+		v, err := boolCodec{at: at("day")}.decode(map[string]any{"day": f})
+		if err != nil {
+			return nil, fmt.Errorf("%s[%d]: %w", c.at, i, err)
+		}
+		if b, isBool := v.(types.Bool); isBool && b.ValueBool() {
+			elems = append(elems, types.StringValue(weekDays[i]))
+		}
+	}
+	return types.SetValueMust(types.StringType, elems), nil
+}
+
+func (c weekCodec) encode(v attr.Value, params, current map[string]any) error {
+	set, ok := v.(types.Set)
+	if !ok {
+		return fmt.Errorf("%s: %T is not a set", c.at, v)
+	}
+	flags := make([]bool, len(weekDays))
+	for _, e := range set.Elements() {
+		s, isText := e.(types.String)
+		i := slices.Index(weekDays, s.ValueString())
+		if !isText || s.IsNull() || s.IsUnknown() || i < 0 {
+			return fmt.Errorf("%s: %v is not a day of the week", c.at, e)
+		}
+		flags[i] = true
+	}
+	c.at.set(params, current, flags)
+	return nil
+}
+
+func (c weekCodec) sample(dsm map[string]any) {
+	c.at.sample(dsm, []any{false, true, false, false, false, false, true})
+}
+
+// --- a folder by its path, kept without the leading slash -------------------
+
+// sharePathCodec is a folder that DSM keeps as its path without the leading
+// slash, such as "media/tftp", and that the attribute shows as the NAS path
+// "/media/tftp". DSM refuses an empty path, so it cannot be cleared.
+type sharePathCodec struct{ at keyPath }
+
+func (c sharePathCodec) kind() kind              { return kindString }
+func (c sharePathCodec) keys() []string          { return []string{c.at.String()} }
+func (c sharePathCodec) allowed() []string       { return nil }
+func (c sharePathCodec) bounds() (lo, hi *int64) { return nil, nil }
+
+func (c sharePathCodec) decode(dsm map[string]any) (attr.Value, error) {
+	raw, ok := c.at.get(dsm)
+	if !ok || raw == nil {
+		return types.StringNull(), nil
+	}
+	s, ok := raw.(string)
+	if !ok {
+		return nil, fmt.Errorf("%s: %v (%T) is not text", c.at, raw, raw)
+	}
+	if s == "" {
+		return types.StringValue(""), nil
+	}
+	return types.StringValue("/" + strings.TrimPrefix(s, "/")), nil
+}
+
+func (c sharePathCodec) encode(v attr.Value, params, current map[string]any) error {
+	s, ok := v.(types.String)
+	if !ok {
+		return fmt.Errorf("%s: %T is not text", c.at, v)
+	}
+	p := s.ValueString()
+	parts := strings.Split(strings.TrimPrefix(p, "/"), "/")
+	valid := strings.HasPrefix(p, "/")
+	for _, part := range parts {
+		if part == "" || part == "." || part == ".." {
+			valid = false
+		}
+	}
+	if !valid {
+		return fmt.Errorf(
+			"%s: %q is not a folder's path on the NAS, such as /media/tftp; DSM keeps a folder once it has one",
+			c.at,
+			p,
+		)
+	}
+	c.at.set(params, current, strings.Join(parts, "/"))
+	return nil
+}
+
+func (c sharePathCodec) sample(dsm map[string]any) { c.at.sample(dsm, "media/tftp") }
