@@ -75,6 +75,7 @@ func newFakeAccounts(s *webapitest.Server) *fakeAccounts {
 	s.Handle(groupMemberAPI, "change", f.groupMemberChange)
 	s.Handle(sharePermissionAPI, "list", f.permissionList)
 	s.Handle(sharePermissionAPI, "set_by_user_group", f.permissionSet)
+	s.Handle(sharePermissionAPI, "set", f.permissionSetForShare)
 	return f
 }
 
@@ -387,6 +388,45 @@ func (f *fakeAccounts) permissionSet(c webapitest.Call) (any, int) {
 		case perm["is_writable"] == true:
 			f.access[share][kind+"/"+name] = "rw"
 		case perm["is_readonly"] == true:
+			f.access[share][kind+"/"+name] = "ro"
+		default:
+			delete(f.access[share], kind+"/"+name)
+		}
+	}
+	return nil, 0
+}
+
+// permissionSetForShare answers SYNO.Core.Share.Permission set, which names
+// the shared folder and lists principals' rows: it merges them, leaving
+// principals it does not name as they are, and answers 3300 for a principal
+// DSM does not have.
+func (f *fakeAccounts) permissionSetForShare(c webapitest.Call) (any, int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	share := fmt.Sprint(c.Params["name"])
+	if !f.shares[share] {
+		return nil, 402
+	}
+	kind := principalKind(fmt.Sprint(c.Params["user_group_type"]))
+	rows, ok := c.Params["permissions"].([]any)
+	if !ok {
+		return nil, 114
+	}
+	for _, r := range rows {
+		row, ok := r.(map[string]any)
+		if !ok {
+			return nil, 114
+		}
+		name := fmt.Sprint(row["name"])
+		if _, known := map[string]map[string]map[string]any{"user": f.users, "group": f.groups}[kind][name]; !known {
+			return nil, 3300
+		}
+		switch {
+		case row["is_deny"] == true:
+			f.access[share][kind+"/"+name] = "deny"
+		case row["is_writable"] == true:
+			f.access[share][kind+"/"+name] = "rw"
+		case row["is_readonly"] == true:
 			f.access[share][kind+"/"+name] = "ro"
 		default:
 			delete(f.access[share], kind+"/"+name)
