@@ -42,6 +42,9 @@ type Handler func(c Call) (data any, code int)
 // reply, as DSM sends a file to download.
 type File []byte
 
+// maxRequestBytes bounds the size of a request the server reads.
+const maxRequestBytes = 64 << 20
+
 // LostReply, returned by a Handler as its code, closes the connection instead
 // of answering: the call was carried out, but its reply never arrives.
 const LostReply = -1
@@ -271,12 +274,17 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	// No test sends more than this; a bigger request is refused rather than
+	// read into memory.
+	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBytes)
+
 	// An upload sends every parameter, and the file, as multipart form
 	// data; any other call as a URL query or form.
 	files := map[string][]byte{}
 	fileNames := map[string]string{}
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
-		if err := r.ParseMultipartForm(64 << 20); err != nil {
+		// #nosec G120 -- the body is limited by http.MaxBytesReader above.
+		if err := r.ParseMultipartForm(maxRequestBytes); err != nil {
 			writeError(w, 101)
 			return
 		}

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -39,12 +40,14 @@ func (s tlsSettings) config() (*tls.Config, error) {
 					"ca_file or tls_spki_sha256: set skip_cert_check = false",
 			)
 		}
+		// #nosec G402 -- skip_cert_check: the user turned the checks off.
 		cfg.InsecureSkipVerify = true
 		return cfg, nil
 	}
 
 	if s.caFile != "" {
-		pem, err := os.ReadFile(s.caFile)
+		// #nosec G304 G703 -- reading the CA file the user names is the point.
+		pem, err := os.ReadFile(filepath.Clean(s.caFile))
 		if err != nil {
 			return nil, fmt.Errorf("reading ca_file: %w", err)
 		}
@@ -68,6 +71,7 @@ func (s tlsSettings) config() (*tls.Config, error) {
 	}
 	if s.caFile == "" {
 		// The pin is the check: the chain and the name are not.
+		// #nosec G402 -- VerifyConnection below checks the pin on every connection.
 		cfg.InsecureSkipVerify = true
 	}
 	// VerifyConnection runs on every connection, resumed ones included, and

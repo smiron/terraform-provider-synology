@@ -2,7 +2,7 @@ package filestation
 
 import (
 	"context"
-	"crypto/md5"
+	"crypto/md5" // #nosec G501 -- matches the MD5 File Station reports; not used for security.
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
@@ -122,7 +122,7 @@ func (f *IsoResource) write(
 		)
 		return diags
 	}
-	sum := md5.Sum(image)
+	sum := md5.Sum(image) // #nosec G401 -- matches the MD5 File Station reports; not used for security.
 	data.MD5 = types.StringValue(hex.EncodeToString(sum[:]))
 	data.Size = types.Int64Value(int64(len(image)))
 

@@ -4,11 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
+// #nosec G101 -- the name of an environment variable, not a credential.
 const SYNOLOGY_PASSWORD_FILE_ENV_VAR = "SYNOLOGY_PASSWORD_FILE"
 
 // isSet reports whether a configuration value is known and not empty.
@@ -51,7 +53,8 @@ func resolvePassword(password, passwordFile types.String) (string, error) {
 // readPasswordFile reads a password from a file, without the line break an
 // editor or `echo` leaves at its end.
 func readPasswordFile(name string) (string, error) {
-	b, err := os.ReadFile(name)
+	// #nosec G304 G703 -- reading the file the user names for the password is the point.
+	b, err := os.ReadFile(filepath.Clean(name))
 	if err != nil {
 		return "", fmt.Errorf("reading the password file: %w", err)
 	}
