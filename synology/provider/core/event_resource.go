@@ -296,7 +296,8 @@ func (p *EventResource) Schema(
 	resp *resource.SchemaResponse,
 ) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "A Generic API Resource for making calls to the Synology DSM API.",
+		MarkdownDescription: "A triggered task that runs a script at boot-up or shutdown (Control Panel > " +
+			"Task Scheduler > Create > Triggered Task > User-defined script).",
 
 		Attributes: map[string]schema.Attribute{
 			"name": schema.StringAttribute{

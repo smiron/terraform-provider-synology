@@ -36,36 +36,7 @@ Most of DSM's settings have no resource of their own. They share one pattern ins
 
 To find an API's name and keys, open the page in DSM with the browser's network inspector, or read the API with the ` + "`synology_api`" + ` data source.
 
-## Import
-
-Importing by the API's name brings in every key DSM returns:
-
-` + "```shell" + `
-terraform import synology_api_settings.terminal SYNO.Core.Terminal
-` + "```" + `
-
-To import only the keys you manage, so that the first plan shows no change, give the resource's arguments as JSON. An ` + "`import`" + ` block can build it from the same values as the resource:
-
-` + "```hcl" + `
-locals {
-  terminal = {
-    api      = "SYNO.Core.Terminal"
-    settings = { enable_ssh = false, enable_telnet = false }
-  }
-}
-
-import {
-  to = synology_api_settings.terminal
-  id = jsonencode(local.terminal)
-}
-
-resource "synology_api_settings" "terminal" {
-  api      = local.terminal.api
-  settings = local.terminal.settings
-}
-` + "```" + `
-
-The JSON takes ` + "`api`, `version`, `read_method`, `write_method`, `parameters`, `read_parameters`, `write_parameters`, `settings`" + ` and ` + "`settings_wo_version`" + `. The values in ` + "`settings`" + ` only say which keys to read: what is stored is what DSM returns.
+It can be imported by the API's name, which brings in every key DSM returns, or by its arguments as JSON, which brings in only the keys you manage so that the first plan shows no change. See Import below.
 `
 
 type ApiSettingsResourceModel struct {
@@ -133,8 +104,9 @@ func (r *ApiSettingsResource) Schema(
 				},
 			},
 			"version": schema.Int64Attribute{
-				MarkdownDescription: "The API version to call. Defaults to the newest version the DSM offers; " +
-					"set it to keep calls the same across DSM upgrades.",
+				MarkdownDescription: "The API version to call. Defaults to the newest version the DSM offers. " +
+					"Set it to keep calls the same across DSM upgrades, or when DSM answers that the API has " +
+					"no such method: some methods exist only in an older version.",
 				Optional: true,
 			},
 			"read_method": schema.StringAttribute{

@@ -99,15 +99,6 @@ func (r *SharePermissionResource) Schema(
 Each resource is one cell of that table. A user or group with no resource for a shared folder has no permission of its own there, and gets what its groups give it. Destroying the resource clears the permission the same way.
 
 Administrators can reach every shared folder through the ` + "`administrators`" + ` group, whose permission is managed like any other group's.
-
-## Import
-
-By shared folder, kind and name:
-
-` + "```shell" + `
-terraform import synology_core_share_permission.ana_photo photo/user/ana
-terraform import synology_core_share_permission.family_photo photo/group/family
-` + "```" + `
 `,
 
 		Attributes: map[string]schema.Attribute{

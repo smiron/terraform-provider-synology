@@ -124,14 +124,6 @@ func (r *UserResource) Schema(
 An argument that is left out is not managed: the user keeps the value it has. That includes ` + "`groups`" + `: leave it out to manage membership elsewhere.
 
 The password is write-only: it is sent to DSM and never stored in state, so it needs Terraform 1.11 or later. It is required to create a user and is not needed to import one.
-
-## Import
-
-By name:
-
-` + "```shell" + `
-terraform import synology_core_user.ana ana
-` + "```" + `
 `,
 
 		Attributes: map[string]schema.Attribute{

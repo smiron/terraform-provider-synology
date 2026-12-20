@@ -106,14 +106,6 @@ func (r *ShareResource) Schema(
 An argument that is left out is not managed: the shared folder keeps the value it has, or gets DSM's default when it is created.
 
 The resource does not create encrypted shared folders, move a shared folder to another volume, or manage who may access it (see ` + "`synology_core_share_permission`" + `).
-
-## Import
-
-By name:
-
-` + "```shell" + `
-terraform import synology_core_share.photo photo
-` + "```" + `
 `,
 
 		Attributes: map[string]schema.Attribute{

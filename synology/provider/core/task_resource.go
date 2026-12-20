@@ -284,7 +284,9 @@ func (p *TaskResource) Schema(
 	resp *resource.SchemaResponse,
 ) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "A Generic API Resource for making calls to the Synology DSM API.",
+		MarkdownDescription: "A scheduled task that runs a script (Control Panel > Task Scheduler > Create > " +
+			"Scheduled Task > User-defined script). A task of another kind, such as one a package creates, " +
+			"can be imported to manage whether it is enabled, but has no script to manage.",
 
 		Attributes: map[string]schema.Attribute{
 			"id": schema.Int64Attribute{

@@ -86,8 +86,10 @@ output "terminal" {
 				},
 			},
 			"version": schema.Int64Attribute{
-				MarkdownDescription: "The API version to call. Defaults to the newest version the DSM offers.",
-				Optional:            true,
+				MarkdownDescription: "The API version to call. Defaults to the newest version the DSM offers. " +
+					"Set it when DSM answers that the API has no such method: some methods exist only in an " +
+					"older version, such as `list` of `SYNO.Core.TaskScheduler`, which version 4 does not have.",
+				Optional: true,
 			},
 			"parameters": schema.DynamicAttribute{
 				MarkdownDescription: "An object of the method's parameters, with the value types DSM uses: " +

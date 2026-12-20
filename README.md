@@ -11,10 +11,12 @@ A Terraform provider for managing [Synology NAS](https://www.synology.com/dsm/so
 ## Features
 
 - **Core Management**: Package installation, package feeds, task scheduler, events
+- **Shared Folders and Accounts**: Shared folders, local users, groups, share permissions
+- **Settings**: The settings behind any DSM API, compared key by key (`synology_api_settings`)
 - **Container Management**: Docker Compose projects with full service configuration
 - **File Station**: File operations and cloud-init ISO generation
 - **Virtualization**: Virtual machine lifecycle management
-- **Generic API**: Direct access to any Synology DSM API endpoint
+- **Generic API**: Direct access to any Synology DSM API endpoint, as a resource that calls once and a data source that reads on every plan
 
 ### Architecture
 
@@ -173,6 +175,8 @@ terraform-provider-synology/
 │   │   ├── filestation/       # File Station resources
 │   │   └── virtualization/    # VM resources
 │   ├── models/                # Data models
+│   ├── webapi/                # Calls to any DSM API by name
+│   │   └── webapitest/        # A stand-in DSM for tests
 │   ├── util/                  # Shared utilities
 │   └── acctest/               # Acceptance test helpers
 ├── examples/                  # Usage examples
@@ -243,6 +247,39 @@ func (p *synologyProvider) Resources(ctx context.Context) []func() resource.Reso
 
 ```bash
 go generate ./...
+```
+
+### Calling an API the Client Has No Function For
+
+DSM offers several hundred APIs and the go-synology client covers a small part of them. A resource does not have to wait for the client: `webapi.Call` reaches any API by name, with the parameters as a map.
+
+```go
+var answer struct {
+    Users []userInfo `json:"users"`
+}
+err := webapi.CallInto(ctx, r.client, "SYNO.Core.User", "get", 1, webapi.Params{
+    "name":       name,
+    "additional": []string{"description", "email"},
+}, &answer)
+if webapi.IsCode(err, 3106) { // this API's code for "no such user"
+    // gone
+}
+```
+
+DSM's APIs are mostly undocumented. The reliable reference is DSM's own UI: its JavaScript (`/webman/modules/AdminCenter/admin_center.js` on any DSM) has every call Control Panel makes, with the parameter names. Error codes are per API, so find out what an API answers for a missing object before treating any error as "gone".
+
+Such a resource can be tested without a DSM. `webapitest.New(t)` starts an HTTPS server that speaks DSM's protocol and records the calls it receives, and `acctest.UnitProviderFactories()` runs the provider against it:
+
+```go
+s := webapitest.New(t)
+s.Settings("SYNO.Core.Terminal", "get", "set", map[string]any{"enable_ssh": true})
+
+resource.UnitTest(t, resource.TestCase{
+    ProtoV6ProviderFactories: acctest.UnitProviderFactories(),
+    Steps: []resource.TestStep{{
+        Config: s.ProviderConfig() + `resource "synology_api_settings" "terminal" { ... }`,
+    }},
+})
 ```
 
 ### Code Style

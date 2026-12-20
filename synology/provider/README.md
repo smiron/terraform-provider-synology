@@ -51,23 +51,28 @@ terraform plan
 
 ## Session Caching
 
-The provider supports session caching to avoid repeated authentication:
+Signing in to DSM takes a moment, and with two-factor authentication the provider first waits for a fresh 30-second code. Caching the session lets later runs skip the sign-in until DSM ends the session:
 
-- **`auto`** (default): Tries keyring backends, falls back to file/memory
-- **`keyring`**: Uses OS keyring (Keychain, WinCred, SecretService, KWallet)
-- **`file`**: Stores sessions in a file (requires `session_cache_path`)
-- **`memory`**: In-memory cache (lost on provider restart)
-- **`off`**: No caching (authenticate every time)
+- **`off`** (default): No caching (authenticate every time)
+- **`auto`**: Tries the OS keyring, falls back to a file, then to memory
+- **`keyring`**: Uses the OS keyring (Keychain, WinCred, SecretService, KWallet)
+- **`file`**: Stores the session in a file, in `path` or, without one, the user cache directory
+- **`memory`**: In-memory cache (lost when the provider exits, so of use only within one run)
+
+A session file is encrypted with a key derived from the host, user and password, so it is of no use without the password. Protect it all the same: a cached session is a signed-in account with two-factor authentication already passed.
 
 ### Example with File-based Cache
 
 ```hcl
 provider "synology" {
-  host               = "https://nas.example.com:5001"
-  user               = "admin"
-  password           = "your-password"
-  session_cache      = "file"
-  session_cache_path = "/tmp/terraform-synology-sessions"
+  host     = "https://nas.example.com:5001"
+  user     = "admin"
+  password = "your-password"
+
+  session_cache = {
+    mode = "file"
+    path = "/home/me/.cache/terraform-synology-sessions"
+  }
 }
 ```
 
@@ -92,6 +97,8 @@ The provider supports managing:
 - **Virtual Machines**: Virtualization guests and images
 - **File Station**: Files, folders, and ISO images
 - **Core System**: Packages, tasks, and events
+- **Shared Folders and Accounts**: Shared folders, local users, groups, and share permissions
+- **Any Other Setting**: The settings behind any DSM API, with `synology_api_settings`: file services, Terminal, security, time, hardware and the rest of Control Panel
 - **Network Configuration**: Network interfaces and settings
 
 ## API Rate Limiting

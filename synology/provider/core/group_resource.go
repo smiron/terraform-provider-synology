@@ -72,14 +72,6 @@ func (r *GroupResource) Schema(
 		MarkdownDescription: `A local group (Control Panel > User & Group).
 
 Membership is managed from the user's side, with the ` + "`groups`" + ` argument of ` + "`synology_core_user`" + `.
-
-## Import
-
-By name:
-
-` + "```shell" + `
-terraform import synology_core_group.family family
-` + "```" + `
 `,
 
 		Attributes: map[string]schema.Attribute{
