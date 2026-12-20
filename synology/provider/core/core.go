@@ -26,6 +26,8 @@ func Resources() []func() resource.Resource {
 		NewReverseProxyResource,
 		NewAccessControlProfileResource,
 		NewApplicationPortalResource,
+		NewISCSILUNResource,
+		NewISCSITargetResource,
 	}
 }
 
