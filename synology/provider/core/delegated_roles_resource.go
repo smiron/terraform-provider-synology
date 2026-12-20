@@ -79,7 +79,7 @@ func (r *DelegatedRolesResource) Schema(
 	resp.Schema = schema.Schema{
 		MarkdownDescription: `The delegated administration roles of one local user or group (Control Panel > User & Group > Delegation): limited administrative rights without membership of ` + "`administrators`" + `. The resource is authoritative for that principal.
 
-Creating the resource refuses a principal that already holds roles: import it instead. The group ` + "`administrators`" + `, its members, the users ` + "`admin`" + ` and ` + "`guest`" + ` and the provider's own account are refused. **Destroying the resource removes every role the principal holds**: a delegated right left behind is an administrative grant nobody manages.
+Creating the resource refuses a principal that already holds roles: import it instead. An apply whose plan was made against other roles than DSM has by then is refused. The group ` + "`administrators`" + `, its members, the users ` + "`admin`" + ` and ` + "`guest`" + ` and the provider's own account are refused. **Destroying the resource removes every role the principal holds**: a delegated right left behind is an administrative grant nobody manages.
 
 DSM drops the roles of a deleted user or group, so the resource keeps the principal's ID (` + "`principal_id`" + `): when the name comes back with another ID, the old roles are forgotten and the next plan creates them again.
 `,
@@ -449,6 +449,21 @@ func (r *DelegatedRolesResource) Update(
 	have, err := r.roles(ctx, typ, name)
 	if err != nil {
 		resp.Diagnostics.AddError("Failed to read delegated roles", err.Error())
+		return
+	}
+	// Applying a plan made against other roles would overwrite a change
+	// nobody reviewed.
+	if prior := plannedRoles(ctx, state.Roles, &resp.Diagnostics); !slices.Equal(have, prior) {
+		resp.Diagnostics.AddError(
+			"Roles changed after the plan",
+			fmt.Sprintf(
+				"The %s %q holds %v in DSM, not the %v this plan was made against. Run terraform plan again.",
+				typ,
+				name,
+				have,
+				prior,
+			),
+		)
 		return
 	}
 	roles := r.write(ctx, typ, name, have, want, &resp.Diagnostics)

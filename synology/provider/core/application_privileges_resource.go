@@ -293,7 +293,7 @@ func (r *ApplicationPrivilegesResource) Schema(
 	resp.Schema = schema.Schema{
 		MarkdownDescription: `The rules of one application for local users and groups (Control Panel > Application Privileges). The resource is authoritative for local users and groups: a rule for one the configuration does not list is removed. The default privilege (DSM's ` + "`everyone`" + ` rule) and the rules of directory accounts are neither shown nor changed.
 
-Creating the resource refuses to remove or change a rule the application already has: import it instead. DSM itself (` + "`" + desktopApp + "`" + `) is refused, because a rule there decides who may sign in. Rules for ` + "`admin`" + ` and ` + "`guest`" + ` are refused, as in DSM's own dialog. A ` + "`deny`" + ` or ` + "`custom`" + ` rule for the provider's own account, or for a group it belongs to (` + "`users`" + ` holds every local user), is refused: it could deny the provider the application.
+Creating the resource refuses to remove or change a rule the application already has: import it instead. An apply whose plan was made against other rules than DSM has by then is refused. DSM itself (` + "`" + desktopApp + "`" + `) is refused, because a rule there decides who may sign in. Rules for ` + "`admin`" + ` and ` + "`guest`" + ` are refused, as in DSM's own dialog. A ` + "`deny`" + ` or ` + "`custom`" + ` rule for the provider's own account, or for a group it belongs to (` + "`users`" + ` holds every local user), is refused: it could deny the provider the application.
 
 Rules that deny or restrict are written first, then removals, then rules that allow from everywhere, so that no principal holds more access between the calls than either configuration grants. Destroying the resource leaves the rules in DSM as they are.
 `,
@@ -964,6 +964,18 @@ func (r *ApplicationPrivilegesResource) Update(
 	have, err := r.policy(ctx, app)
 	if err != nil {
 		resp.Diagnostics.AddError("Failed to read application privileges", err.Error())
+		return
+	}
+	// Applying a plan made against other rules would overwrite a change
+	// nobody reviewed.
+	if !have.equal(state.planned(ctx, &resp.Diagnostics)) {
+		resp.Diagnostics.AddError(
+			"Application privileges changed after the plan",
+			fmt.Sprintf(
+				"The rules of %s in DSM differ from the ones this plan was made against. Run terraform plan again.",
+				app,
+			),
+		)
 		return
 	}
 	got := r.write(ctx, app, have, want, &resp.Diagnostics)

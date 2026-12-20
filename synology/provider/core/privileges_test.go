@@ -145,6 +145,35 @@ func TestDelegatedRoles_CreateUpdateImportDestroy(t *testing.T) {
 	}
 }
 
+func TestDelegatedRoles_RefusesRolesChangedAfterThePlan(t *testing.T) {
+	s, _, p := privilegeFakes(t)
+	r.UnitTest(t, r.TestCase{
+		ProtoV6ProviderFactories: acctest.UnitProviderFactories(),
+		Steps: []r.TestStep{
+			{Config: rolesConfig(s, "user", "ana", "login")},
+			{
+				// Someone gives ana another role once the plan has read
+				// hers.
+				PreConfig: func() {
+					p.mu.Lock()
+					p.nextRoles = map[string]map[string]bool{
+						"user/ana": {"login": true, "service": true},
+					}
+					p.mu.Unlock()
+				},
+				Config:      rolesConfig(s, "user", "ana", "login", "shared_folder"),
+				ExpectError: regexp.MustCompile(`Roles changed after the plan`),
+			},
+		},
+	})
+	// The create, and the destroy at the end: the refused apply wrote
+	// nothing.
+	sets := s.Calls(actionPrivAPI, "set")
+	if len(sets) != 2 || sets[1].Raw["add_roles"] != `[]` {
+		t.Errorf("have sets %v, want the create and the destroy only", sets)
+	}
+}
+
 func TestDelegatedRoles_ReplacedGroupIsForgotten(t *testing.T) {
 	s, a, p := privilegeFakes(t)
 	config := rolesConfig(s, "group", "family", "system_monitoring")
@@ -327,6 +356,33 @@ func TestApplicationPrivileges_CreateUpdateImportDestroy(t *testing.T) {
 	})
 }
 
+func TestApplicationPrivileges_RefusesRulesChangedAfterThePlan(t *testing.T) {
+	s, _, p := privilegeFakes(t)
+	r.UnitTest(t, r.TestCase{
+		ProtoV6ProviderFactories: acctest.UnitProviderFactories(),
+		Steps: []r.TestStep{
+			{Config: appPrivConfig(s, "SYNO.FTP", `{ ana = { access = "allow" } }`, `{}`)},
+			{
+				// Someone gives bob a rule once the plan has read the
+				// rules.
+				PreConfig: func() {
+					p.writes()
+					p.mu.Lock()
+					p.nextRule = ftpRule("user", "bob", []any{"0.0.0.0"}, []any{})
+					p.mu.Unlock()
+				},
+				Config:      appPrivConfig(s, "SYNO.FTP", `{ ana = { access = "deny" } }`, `{}`),
+				ExpectError: regexp.MustCompile(`Application privileges changed after the plan`),
+			},
+		},
+	})
+	// Neither the refused apply nor the destroy, which leaves the rules,
+	// wrote anything.
+	if w := p.writes(); len(w) != 0 {
+		t.Errorf("have writes %v after the refused apply, want none", w)
+	}
+}
+
 func TestApplicationPrivileges_ReplacedUserIsForgotten(t *testing.T) {
 	s, a, p := privilegeFakes(t)
 	config := appPrivConfig(s, "SYNO.FTP", `{ ana = { access = "deny" } }`, `{}`)
@@ -424,13 +480,7 @@ func TestApplicationPrivileges_Refusals(t *testing.T) {
 		{
 			PreConfig: func() {
 				p.mu.Lock()
-				p.rules["SYNO.FTP"]["user/bob"] = rule(
-					"user",
-					"bob",
-					"SYNO.FTP",
-					[]any{"0.0.0.0"},
-					[]any{},
-				)
+				p.rules["SYNO.FTP"]["user/bob"] = ftpRule("user", "bob", []any{"0.0.0.0"}, []any{})
 				p.mu.Unlock()
 			},
 			Config:      appPrivConfig(s, "SYNO.FTP", `{ ana = { access = "allow" } }`, `{}`),

@@ -33,6 +33,13 @@ type fakePrivileges struct {
 	rules map[string]map[string]map[string]any
 	// log is every rule write, in order: "set user/ana deny".
 	log []string
+	// nextRoles, when set, replaces the roles of its principals right after
+	// the next get has answered: a change made in DSM between a plan and
+	// its apply.
+	nextRoles map[string]map[string]bool
+	// nextRule, when set, is stored right after the next rule list has
+	// answered.
+	nextRule map[string]any
 }
 
 // testApps are the applications the fake lists.
@@ -67,15 +74,12 @@ func newFakePrivileges(s *webapitest.Server, accounts *fakeAccounts) *fakePrivil
 			"SYNO.FTP": {
 				// DSM's default privilege, and a directory account's rule:
 				// neither may be shown or changed.
-				"everyone/everyone": rule(
-					"everyone",
-					"everyone",
-					"SYNO.FTP",
-					[]any{"0.0.0.0"},
+				"everyone/everyone": ftpRule("everyone", "everyone", []any{"0.0.0.0"}, []any{}),
+				"domain_user/CORP\\eve": ftpRule(
+					"domain_user",
+					"CORP\\eve",
 					[]any{},
-				),
-				"domain_user/CORP\\eve": rule(
-					"domain_user", "CORP\\eve", "SYNO.FTP", []any{}, []any{"0.0.0.0"},
+					[]any{"0.0.0.0"},
 				),
 			},
 		},
@@ -90,9 +94,14 @@ func newFakePrivileges(s *webapitest.Server, accounts *fakeAccounts) *fakePrivil
 	return f
 }
 
-func rule(typ, name, app string, allow, deny []any) map[string]any {
+// ftpRule is a rule for SYNO.FTP as DSM lists it.
+func ftpRule(typ, name string, allow, deny []any) map[string]any {
 	return map[string]any{
-		"entity_type": typ, "entity_name": name, "app_id": app, "allow_ip": allow, "deny_ip": deny,
+		"entity_type": typ,
+		"entity_name": name,
+		"app_id":      "SYNO.FTP",
+		"allow_ip":    allow,
+		"deny_ip":     deny,
 	}
 }
 
@@ -138,6 +147,8 @@ func (f *fakePrivileges) rolesGet(c webapitest.Call) (any, int) {
 		}
 		privileges = append(privileges, map[string]any{"priv_id": role, "state": state})
 	}
+	maps.Copy(f.roles, f.nextRoles)
+	f.nextRoles = nil
 	return map[string]any{"privileges": privileges}, 0
 }
 
@@ -196,6 +207,10 @@ func (f *fakePrivileges) ruleList(c webapitest.Call) (any, int) {
 	out := []any{}
 	for _, k := range keys {
 		out = append(out, webapitest.Normalize(f.rules[app][k]))
+	}
+	if row := f.nextRule; row != nil {
+		f.nextRule = nil
+		f.rules[fmt.Sprint(row["app_id"])][fmt.Sprintf("%v/%v", row["entity_type"], row["entity_name"])] = row
 	}
 	return map[string]any{"rules": out}, 0
 }

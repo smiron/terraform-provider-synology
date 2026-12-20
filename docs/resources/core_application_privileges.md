@@ -3,7 +3,7 @@ page_title: "Core: synology_core_application_privileges"
 subcategory: "Core"
 description: |-
   The rules of one application for local users and groups (Control Panel > Application Privileges). The resource is authoritative for local users and groups: a rule for one the configuration does not list is removed. The default privilege (DSM's everyone rule) and the rules of directory accounts are neither shown nor changed.
-  Creating the resource refuses to remove or change a rule the application already has: import it instead. DSM itself (SYNO.Desktop) is refused, because a rule there decides who may sign in. Rules for admin and guest are refused, as in DSM's own dialog. A deny or custom rule for the provider's own account, or for a group it belongs to (users holds every local user), is refused: it could deny the provider the application.
+  Creating the resource refuses to remove or change a rule the application already has: import it instead. An apply whose plan was made against other rules than DSM has by then is refused. DSM itself (SYNO.Desktop) is refused, because a rule there decides who may sign in. Rules for admin and guest are refused, as in DSM's own dialog. A deny or custom rule for the provider's own account, or for a group it belongs to (users holds every local user), is refused: it could deny the provider the application.
   Rules that deny or restrict are written first, then removals, then rules that allow from everywhere, so that no principal holds more access between the calls than either configuration grants. Destroying the resource leaves the rules in DSM as they are.
 ---
 
@@ -11,7 +11,7 @@ description: |-
 
 The rules of one application for local users and groups (Control Panel > Application Privileges). The resource is authoritative for local users and groups: a rule for one the configuration does not list is removed. The default privilege (DSM's `everyone` rule) and the rules of directory accounts are neither shown nor changed.
 
-Creating the resource refuses to remove or change a rule the application already has: import it instead. DSM itself (`SYNO.Desktop`) is refused, because a rule there decides who may sign in. Rules for `admin` and `guest` are refused, as in DSM's own dialog. A `deny` or `custom` rule for the provider's own account, or for a group it belongs to (`users` holds every local user), is refused: it could deny the provider the application.
+Creating the resource refuses to remove or change a rule the application already has: import it instead. An apply whose plan was made against other rules than DSM has by then is refused. DSM itself (`SYNO.Desktop`) is refused, because a rule there decides who may sign in. Rules for `admin` and `guest` are refused, as in DSM's own dialog. A `deny` or `custom` rule for the provider's own account, or for a group it belongs to (`users` holds every local user), is refused: it could deny the provider the application.
 
 Rules that deny or restrict are written first, then removals, then rules that allow from everywhere, so that no principal holds more access between the calls than either configuration grants. Destroying the resource leaves the rules in DSM as they are.
 
