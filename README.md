@@ -12,7 +12,7 @@ A Terraform provider for managing [Synology NAS](https://www.synology.com/dsm/so
 
 - **Core Management**: Package installation, package feeds, task scheduler, events
 - **Shared Folders and Accounts**: Shared folders, local users, groups, share permissions
-- **Settings**: The settings behind any DSM API, compared key by key (`synology_api_settings`)
+- **Settings**: A resource for each of 40 common pages of DSM's settings (`synology_settings_<page>`), and one for the settings behind any other DSM API (`synology_api_settings`)
 - **Container Management**: Docker Compose projects with full service configuration
 - **File Station**: File operations and cloud-init ISO generation
 - **Virtualization**: Virtual machine lifecycle management
@@ -173,6 +173,7 @@ terraform-provider-synology/
 │   │   ├── container/         # Container resources
 │   │   ├── core/              # Core system resources
 │   │   ├── filestation/       # File Station resources
+│   │   ├── settings/          # A resource per page of DSM's settings, on one engine
 │   │   └── virtualization/    # VM resources
 │   ├── models/                # Data models
 │   ├── webapi/                # Calls to any DSM API by name

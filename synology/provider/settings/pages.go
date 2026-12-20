@@ -1,0 +1,911 @@
+package settings
+
+import "github.com/hashicorp/terraform-plugin-framework/resource"
+
+// The pages, grouped by where they are in DSM. Each attribute's text is
+// DSM's own label for the setting where it has one; the DSM key or keys and
+// the codes behind an enum come from DSM 7.4.1: its answers and its UI code.
+
+func portCodec(key string) intCodec {
+	lo, hi := between(1, 65535)
+	return intCodec{at: at(key), lo: lo, hi: hi}
+}
+
+func flagOf(key string) boolCodec   { return boolCodec{at: at(key)} }
+func textOf(key string) stringCodec { return stringCodec{at: at(key)} }
+func atLeast(key string, lo int64) intCodec {
+	return intCodec{at: at(key), lo: &lo}
+}
+
+// pages lists every page with a resource of its own.
+var pages = []page{
+	// --- File Services -------------------------------------------------------
+	{
+		name:  "smb",
+		where: "Control Panel > File Services > SMB",
+		api:   "SYNO.Core.FileServ.SMB", version: 3,
+		fields: []field{
+			{"enabled", "Enable SMB service.", flagOf("enable_samba")},
+			{"workgroup", "Workgroup.", textOf("workgroup")},
+			{
+				"min_protocol",
+				"Minimum SMB protocol.",
+				enumCodec{at("smb_min_protocol"), smbProtocols},
+			},
+			{
+				"max_protocol",
+				"Maximum SMB protocol.",
+				enumCodec{at("smb_max_protocol"), smbProtocols},
+			},
+			{
+				"transport_encryption",
+				"Transport encryption mode: off, as each client asks, or required.",
+				enumCodec{at("smb_encrypt_transport"), []choice{
+					{"disabled", 0}, {"client_defined", 1}, {"required", 2},
+				}},
+			},
+			{
+				"server_signing",
+				"Server signing: off for SMB1 only, as each client asks, or required.",
+				enumCodec{at("enable_server_signing"), []choice{
+					{"disabled_for_smb1", 0}, {"client_defined", 1}, {"required", 2},
+				}},
+			},
+			{"ntlmv1_auth", "Enable NTLMv1 authentication.", flagOf("enable_ntlmv1_auth")},
+			{"opportunistic_locking", "Enable Opportunistic Locking.", flagOf("enable_op_lock")},
+			{"smb2_leases", "Enable SMB2 file leasing.", flagOf("enable_smb2_leases")},
+			{
+				"durable_handles",
+				"Enable SMB durable handles (cross-protocol file locking is then disabled).",
+				flagOf("enable_durable_handles"),
+			},
+			{"multichannel", "Enable SMB3 Multichannel.", flagOf("enable_multichannel")},
+			{
+				"local_master_browser",
+				"Enable Local Master Browser.",
+				flagOf("enable_local_master_browser"),
+			},
+			{
+				"hide_unreadable_shares",
+				"Hide shared folders from users without permission.",
+				flagOf("enable_access_based_share_enum"),
+			},
+			{
+				"symlinks_within_shares",
+				"Allow symbolic links within shared folders.",
+				flagOf("enable_symlink"),
+			},
+			{
+				"symlinks_across_shares",
+				"Allow symbolic links across shared folders.",
+				flagOf("enable_widelink"),
+			},
+			{"dfs", "Enable the DFS aggregation portal.", flagOf("enable_msdfs")},
+			{"wins_server", "WINS server.", textOf("wins")},
+		},
+	},
+	{
+		name:  "nfs",
+		where: "Control Panel > File Services > NFS",
+		api:   "SYNO.Core.FileServ.NFS", version: 3,
+		fields: []field{
+			{"enabled", "Enable NFS service.", flagOf("enable_nfs")},
+			{"max_protocol", "Maximum NFS protocol.", nfsMaxProtocol},
+			{"nfsv4_domain", "NFSv4 domain.", textOf("nfs_v4_domain")},
+		},
+	},
+	{
+		name:  "afp",
+		where: "Control Panel > File Services > AFP",
+		api:   "SYNO.Core.FileServ.AFP", version: 2,
+		fields: []field{
+			{"enabled", "Enable AFP service.", flagOf("enable_afp")},
+		},
+	},
+	{
+		name:  "ftp",
+		where: "Control Panel > File Services > FTP",
+		api:   "SYNO.Core.FileServ.FTP", version: 3,
+		fields: []field{
+			{"enabled", "Enable FTP service (no encryption).", flagOf("enable_ftp")},
+			{
+				"ftps_enabled",
+				"Enable FTP SSL/TLS encryption service (FTPS).",
+				flagOf("enable_ftps"),
+			},
+			{"port", "Port number of the FTP service.", portCodec("portnum")},
+		},
+	},
+	{
+		name:  "sftp",
+		where: "Control Panel > File Services > FTP > SFTP",
+		api:   "SYNO.Core.FileServ.FTP.SFTP", version: 1,
+		fields: []field{
+			{"enabled", "Enable SFTP service.", flagOf("enable")},
+			{"port", "Port number of the SFTP service.", portCodec("portnum")},
+		},
+	},
+	{
+		name:  "time_machine",
+		where: "Control Panel > File Services > Advanced > Bonjour",
+		about: "Which file services announce the NAS as a Time Machine destination.",
+		api:   "SYNO.Core.FileServ.ServiceDiscovery", version: 1,
+		fields: []field{
+			{
+				"over_smb",
+				"Enable Bonjour Time Machine broadcast via SMB.",
+				flagOf("enable_smb_time_machine"),
+			},
+			{
+				"over_afp",
+				"Enable Bonjour Time Machine broadcast via AFP.",
+				flagOf("enable_afp_time_machine"),
+			},
+		},
+	},
+	{
+		name:  "ws_discovery",
+		where: "Control Panel > File Services > Advanced > WS-Discovery",
+		about: "Lets Windows computers find the NAS in their network.",
+		api:   "SYNO.Core.FileServ.ServiceDiscovery.WSTransfer", version: 1,
+		fields: []field{
+			{"enabled", "Enable WS-Discovery.", flagOf("enable_wstransfer")},
+		},
+	},
+
+	// --- User & Group --------------------------------------------------------
+	{
+		name:  "password_policy",
+		where: "Control Panel > User & Group > Advanced > Password Settings",
+		api:   "SYNO.Core.User.PasswordPolicy", version: 1,
+		fields: []field{
+			{
+				"reset_by_email",
+				"Let users reset a forgotten password by email.",
+				flagOf("enable_reset_passwd_by_email"),
+			},
+			{
+				"change_at_first_login",
+				"Require new users to change their password at first login.",
+				flagOf("password_must_change"),
+			},
+			{
+				"exclude_username",
+				"A password must not contain the user name.",
+				boolCodec{at: at("strong_password", "exclude_username")},
+			},
+			{
+				"mixed_case",
+				"A password must mix upper and lower case.",
+				boolCodec{at: at("strong_password", "mixed_case")},
+			},
+			{
+				"numeric",
+				"A password must contain a digit.",
+				boolCodec{at: at("strong_password", "included_numeric_char")},
+			},
+			{
+				"special_characters",
+				"A password must contain a special character.",
+				boolCodec{at: at("strong_password", "included_special_char")},
+			},
+			{
+				"min_length_enabled",
+				"Require a minimum length.",
+				boolCodec{at: at("strong_password", "min_length_enable")},
+			},
+			{
+				"min_length",
+				"The minimum length.",
+				intCodec{at: at("strong_password", "min_length"), lo: ptr(1)},
+			},
+			{
+				"history",
+				"How many previous passwords a new one must differ from; 0 for none.",
+				intCodec{at: at("strong_password", "history_num"), lo: ptr(0)},
+			},
+		},
+	},
+	{
+		name:  "password_expiry",
+		where: "Control Panel > User & Group > Advanced > Password Expiration",
+		api:   "SYNO.Core.User.PasswordExpiry", version: 1,
+		fields: []field{
+			{"enabled", "Enable password expiration.", flagOf("password_expire_enable")},
+		},
+	},
+	{
+		name:  "user_home",
+		where: "Control Panel > User & Group > Advanced > User Home",
+		api:   "SYNO.Core.User.Home", version: 1,
+		fields: []field{
+			{"enabled", "Enable user home service.", flagOf("enable")},
+			{"recycle_bin", "Enable the Recycle Bin of user homes.", flagOf("enable_recycle_bin")},
+		},
+	},
+
+	// --- External Access -----------------------------------------------------
+	{
+		name:    "external_access",
+		where:   "Control Panel > External Access > Advanced",
+		about:   "The address and ports DSM gives out for access from outside, in links and notifications.",
+		api:     "SYNO.Core.Web.DSM.External",
+		version: 1,
+		fields: []field{
+			{"hostname", "Hostname or static IP.", textOf("hostname")},
+			{"http_port", "External HTTP port.", portCodec("http_port")},
+			{"https_port", "External HTTPS port.", portCodec("https_port")},
+		},
+	},
+	{
+		name:  "quickconnect_upnp",
+		where: "Control Panel > External Access > QuickConnect",
+		about: "QuickConnect's option to set up port forwarding on the router by UPnP.",
+		api:   "SYNO.Core.QuickConnect.Upnp", version: 1,
+		fields: []field{
+			{"enabled", "Let QuickConnect configure the router by UPnP.", flagOf("enabled")},
+		},
+	},
+
+	// --- Network -------------------------------------------------------------
+	{
+		name:  "network",
+		where: "Control Panel > Network > General",
+		api:   "SYNO.Core.Network", version: 2,
+		fields: []field{
+			{"server_name", "Server name.", textOf("server_name")},
+			{"manual_dns", "Manually configure DNS server.", flagOf("dns_manual")},
+			{"dns_primary", "Preferred DNS server.", textOf("dns_primary")},
+			{"dns_secondary", "Alternative DNS server.", textOf("dns_secondary")},
+			{
+				"use_dhcp_domain",
+				"Apply the domain name provided by DHCP server.",
+				flagOf("use_dhcp_domain"),
+			},
+			{
+				"prefer_ipv4",
+				"First use IPv4 address to resolve domain names.",
+				flagOf("ipv4_first"),
+			},
+			{"multiple_gateways", "Enable Multiple Gateways.", flagOf("multi_gateway")},
+			{
+				"ip_conflict_detection",
+				"Enable IP conflict detection.",
+				flagOf("enable_ip_conflict_detect"),
+			},
+			{
+				"arp_ignore",
+				"Reply to ARP requests only if the target IP address is a local address configured on the incoming interface.",
+				flagOf("arp_ignore"),
+			},
+		},
+	},
+	{
+		name:    "proxy",
+		where:   "Control Panel > Network > General > Proxy",
+		about:   "The proxy server DSM itself uses. Proxy authentication is not managed: it holds a password.",
+		api:     "SYNO.Core.Network.Proxy",
+		version: 1,
+		fields: []field{
+			{"enabled", "Connect via a proxy server.", flagOf("enable")},
+			{"http_host", "Address of the HTTP proxy.", textOf("http_host")},
+			{
+				"http_port",
+				"Port of the HTTP proxy.",
+				intCodec{at: at("http_port"), asString: true, lo: ptr(1), hi: ptr(65535)},
+			},
+			{"https_host", "Address of the HTTPS proxy.", textOf("https_host")},
+			{
+				"https_port",
+				"Port of the HTTPS proxy.",
+				intCodec{at: at("https_port"), asString: true, lo: ptr(1), hi: ptr(65535)},
+			},
+			{"bypass_local", "Bypass proxy server for local addresses.", flagOf("enable_bypass")},
+		},
+	},
+
+	// --- Security ------------------------------------------------------------
+	{
+		name:  "security",
+		where: "Control Panel > Security > Security",
+		api:   "SYNO.Core.Security.DSM", version: 6,
+		fields: []field{
+			{
+				"logout_timer",
+				"Logout timer, in minutes.",
+				intCodec{at: at("timeout"), lo: ptr(1), hi: ptr(65535)},
+			},
+			{
+				"skip_ip_checking",
+				"Enhance browser compatibility by skipping IP checking.",
+				flagOf("skip_ip_checking"),
+			},
+			{
+				"csrf_protection",
+				"Improve protection against cross-site request forgery attacks.",
+				flagOf("enable_csrf_protection"),
+			},
+			{
+				"csp_header",
+				"Improve security with HTTP Content Security Policy (CSP) header.",
+				flagOf("csp_header_option"),
+			},
+			{
+				"clear_sessions_on_restart",
+				"Clear all saved user login sessions upon system restart.",
+				flagOf("restart_clean_session"),
+			},
+			{
+				"allow_stay_signed_in",
+				"Allow users to stay signed in on web browsers.",
+				flagOf("allow_stay_signed_in_option"),
+			},
+			{
+				"allow_trusted_devices",
+				"Allow users on web browsers to skip 2-factor authentication by trusting devices.",
+				flagOf("allow_trust_device_2fa_option"),
+			},
+			{
+				"allow_emergency_codes",
+				"Enable users to sign in using an emergency verification code sent by email for 2-factor authentication.",
+				flagOf("allow_2fa_device_lost_option"),
+			},
+		},
+	},
+	{
+		name:  "embedding",
+		where: "Control Panel > Security > Security",
+		about: "Whether other web sites may show DSM in an iFrame.",
+		api:   "SYNO.Core.Security.DSM.Embed", version: 1,
+		fields: []field{
+			{"blocked", "Do not allow DSM to be embedded with iFrame.", flagOf("enable_block")},
+			{
+				"allowed_sites",
+				"Sites that may embed DSM all the same.",
+				stringListCodec{at("whitelist")},
+			},
+		},
+	},
+	{
+		name:    "firewall",
+		where:   "Control Panel > Security > Firewall",
+		about:   "The firewall's switch and the profile it uses. The profile's rules are not managed here.",
+		api:     "SYNO.Core.Security.Firewall",
+		version: 1,
+		fields: []field{
+			{"enabled", "Enable firewall.", flagOf("enable_firewall")},
+			{"profile", "Firewall profile.", textOf("profile_name")},
+		},
+	},
+	{
+		name:  "firewall_notifications",
+		where: "Control Panel > Security > Firewall",
+		api:   "SYNO.Core.Security.Firewall.Conf", version: 1,
+		fields: []field{
+			{"enabled", "Enable firewall notifications.", flagOf("enable_port_check")},
+		},
+	},
+	{
+		name:  "auto_block",
+		where: "Control Panel > Security > Protection > Auto Block",
+		about: "Its allow and block lists are not managed here.",
+		api:   "SYNO.Core.Security.AutoBlock", version: 1,
+		fields: []field{
+			{"enabled", "Enable auto block.", flagOf("enable")},
+			{"attempts", "Login attempts before an address is blocked.", atLeast("attempts", 1)},
+			{"within_minutes", "Within (minutes).", atLeast("within_mins", 1)},
+			{
+				"unblock_after_days",
+				"Unblock after (days); 0 keeps blocks for ever.",
+				atLeast("expire_day", 0),
+			},
+		},
+	},
+	{
+		name:  "account_protection",
+		where: "Control Panel > Security > Account > Account Protection",
+		api:   "SYNO.Core.SmartBlock", version: 1,
+		fields: []field{
+			{"enabled", "Enable Account Protection.", flagOf("enabled")},
+			{
+				"untrusted_attempts",
+				"Login attempts from an untrusted client.",
+				atLeast("untrust_try", 1),
+			},
+			{
+				"untrusted_within_minutes",
+				"Within (minutes), for an untrusted client.",
+				atLeast("untrust_minute", 1),
+			},
+			{
+				"untrusted_unblock_minutes",
+				"Cancel account protection for an untrusted client (minutes later).",
+				atLeast("untrust_lock", 1),
+			},
+			{"trusted_attempts", "Login attempts from a trusted client.", atLeast("trust_try", 1)},
+			{
+				"trusted_within_minutes",
+				"Within (minutes), for a trusted client.",
+				atLeast("trust_minute", 1),
+			},
+			{
+				"trusted_unblock_minutes",
+				"Unblock a trusted client (minutes later).",
+				atLeast("trust_lock", 1),
+			},
+		},
+	},
+	{
+		name:    "two_factor",
+		where:   "Control Panel > Security > Account > 2-Factor Authentication",
+		about:   "Which users must sign in with 2-factor authentication. The users and groups of `custom` are not managed here.",
+		api:     "SYNO.Core.OTP.EnforcePolicy",
+		version: 1,
+		fields: []field{
+			{
+				"enforced_for",
+				"Enforce 2-factor authentication for: nobody, administrator group users, all users, or specific users or groups.",
+				enumCodec{
+					at("otp_enforce_option"),
+					[]choice{
+						{
+							"none",
+							"none",
+						},
+						{"administrators", "admin"},
+						{"all_users", "user"},
+						{"custom", "custom"},
+					},
+				},
+			},
+		},
+	},
+	{
+		name:  "tls",
+		where: "Control Panel > Security > Advanced > TLS / SSL Profile Level",
+		about: "The default level. A service set to its own level keeps it.",
+		api:   "SYNO.Core.Web.Security.TLSProfile", version: 1,
+		fields: []field{
+			{
+				"level",
+				"Modern, intermediate or old backward compatibility.",
+				enumCodec{at("default-level"), []choice{
+					{"modern", 1}, {"intermediate", 2}, {"old", 3},
+				}},
+			},
+		},
+	},
+	{
+		name:  "http_compression",
+		where: "Control Panel > Security > Advanced",
+		api:   "SYNO.Core.Web.Security.HTTPCompression", version: 1,
+		fields: []field{
+			{"enabled", "Enable HTTP Compression.", flagOf("http_compression")},
+		},
+	},
+
+	// --- Terminal & SNMP -----------------------------------------------------
+	{
+		name:  "terminal",
+		where: "Control Panel > Terminal & SNMP > Terminal",
+		api:   "SYNO.Core.Terminal", version: 3,
+		fields: []field{
+			{"ssh_enabled", "Enable SSH service.", flagOf("enable_ssh")},
+			{"ssh_port", "Port of the SSH service.", portCodec("ssh_port")},
+			{"telnet_enabled", "Enable Telnet service.", flagOf("enable_telnet")},
+			{
+				"console_port_disabled",
+				"Prohibit the use of console port.",
+				flagOf("forbid_console"),
+			},
+		},
+	},
+	{
+		name:  "snmp",
+		where: "Control Panel > Terminal & SNMP > SNMP",
+		about: "The community and the SNMPv3 user are not managed: they hold credentials.",
+		api:   "SYNO.Core.SNMP", version: 1,
+		fields: []field{
+			{"enabled", "Enable SNMP service.", flagOf("enable_snmp")},
+			{"v1_v2c", "SNMPv1, SNMPv2c service.", flagOf("enable_snmp_v1v2")},
+			{"v3", "SNMPv3 service.", flagOf("enable_snmp_v3")},
+			{"device_name", "Device name.", textOf("name")},
+			{"location", "Device location.", textOf("location")},
+			{"contact", "Contact.", textOf("contact")},
+		},
+	},
+
+	// --- Regional Options ----------------------------------------------------
+	{
+		name:  "time",
+		where: "Control Panel > Regional Options > Time",
+		api:   "SYNO.Core.Region.NTP", version: 3,
+		fields: []field{
+			{
+				"source",
+				"Synchronize with an NTP server, or set the time manually.",
+				enumCodec{at("enable_ntp"), []choice{
+					{"ntp", "ntp"}, {"manual", "manual"},
+				}},
+			},
+			{"ntp_server", "NTP server.", textOf("server")},
+			{"timezone", "Time zone, by DSM's name for it.", textOf("timezone")},
+			{
+				"date_format",
+				"Date format, as DSM writes it, such as `m/d/Y` or `Y-m-d`.",
+				textOf("date_format"),
+			},
+			{
+				"time_format",
+				"Time format, as DSM writes it: `H:i` for 24 hours, `h:i A` for 12.",
+				textOf("time_format"),
+			},
+		},
+	},
+	{
+		name:  "language",
+		where: "Control Panel > Regional Options > Language",
+		api:   "SYNO.Core.Region.Language", version: 1,
+		fields: []field{
+			{
+				"display_language",
+				"Display language, by DSM's code; `def` follows the browser.",
+				textOf("language"),
+			},
+			{
+				"codepage",
+				"Code page for file names from older clients, by DSM's code such as `enu`.",
+				textOf("codepage"),
+			},
+		},
+	},
+
+	// --- Hardware & Power ----------------------------------------------------
+	{
+		name:  "power_recovery",
+		where: "Control Panel > Hardware & Power > General > Power Recovery",
+		api:   "SYNO.Core.Hardware.PowerRecovery", version: 1,
+		fields: []field{
+			{
+				"restart_after_power_failure",
+				"Restart automatically when power supply issue is fixed.",
+				flagOf("rc_power_config"),
+			},
+		},
+	},
+	{
+		name:  "memory_compression",
+		where: "Control Panel > Hardware & Power > General > Memory Compression",
+		api:   "SYNO.Core.Hardware.ZRAM", version: 1,
+		fields: []field{
+			{
+				"enabled",
+				"Enable Memory Compression to improve system responsiveness.",
+				flagOf("enable_zram"),
+			},
+		},
+	},
+	{
+		name:  "beep",
+		where: "Control Panel > Hardware & Power > General > Beep Control",
+		about: "When the NAS beeps.",
+		api:   "SYNO.Core.Hardware.BeepControl", version: 1,
+		fields: []field{
+			{"fan_failure", "Cooling fan malfunctions.", flagOf("fan_fail")},
+			{
+				"volume_or_cache_failure",
+				"Volume or SSD cache is abnormal.",
+				flagOf("volume_or_cache_crash"),
+			},
+			{"power_on", "System powers on.", flagOf("poweron_beep")},
+			{
+				"power_off",
+				"System shuts down after pressing power button.",
+				flagOf("poweroff_beep"),
+			},
+		},
+	},
+	{
+		name:  "fan",
+		where: "Control Panel > Hardware & Power > General > Fan Speed Mode",
+		about: "Which modes there are depends on the model.",
+		api:   "SYNO.Core.Hardware.FanSpeed", version: 1,
+		fields: []field{
+			{"mode", "Fan speed mode.", enumCodec{at("dual_fan_speed"), []choice{
+				{"quiet", "quietfan"},
+				{"cool", "coolfan"},
+				{"full", "fullfan"},
+				{"low_power", "quietstopfan"},
+				{"high", "highfan"},
+				{"low", "lowfan"},
+			}}},
+		},
+	},
+	{
+		name:  "led",
+		where: "Control Panel > Hardware & Power > LED Brightness",
+		api:   "SYNO.Core.Hardware.Led.Brightness", version: 1,
+		fields: []field{
+			{
+				"brightness",
+				"Brightness, from 0 to 7. The brightness schedule is not managed here.",
+				intCodec{at: at("led_brightness"), lo: ptr(0), hi: ptr(7)},
+			},
+		},
+	},
+	{
+		name:  "hibernation",
+		where: "Control Panel > Hardware & Power > HDD Hibernation",
+		api:   "SYNO.Core.Hardware.Hibernation", version: 1,
+		fields: []field{
+			{
+				"internal_disk_idle_minutes",
+				"Minutes of inactivity before internal drives hibernate; 0 never.",
+				atLeast("internal_hd_idletime", 0),
+			},
+			{
+				"advanced_hibernation",
+				"Enable advanced drive hibernation to minimize power consumption.",
+				boolCodec{at: at("sata_deep_sleep"), style: boolNumber},
+			},
+			{
+				"usb_disk_idle_minutes",
+				"Minutes of inactivity before external drives hibernate; 0 never.",
+				atLeast("usb_idletime", 0),
+			},
+			{"auto_poweroff", "Enable auto poweroff.", flagOf("auto_poweroff_enable")},
+			{"log", "Enable hibernation logs.", flagOf("enable_log")},
+			{
+				"ignore_windows_broadcasts",
+				"Ignore broadcasting packets from Windows Explorer.",
+				flagOf("ignore_netbios_broadcast"),
+			},
+		},
+	},
+	{
+		name:  "ups",
+		where: "Control Panel > Hardware & Power > UPS",
+		about: "SNMP UPS settings are not managed here.",
+		api:   "SYNO.Core.ExternalDevice.UPS", version: 1,
+		fields: []field{
+			{"enabled", "Enable UPS support.", flagOf("enable")},
+			{
+				"mode",
+				"UPS type: a USB UPS, an SNMP UPS, or a UPS server on another Synology NAS.",
+				enumCodec{at("mode"), []choice{
+					{"usb", "USB"}, {"snmp", "SNMP"}, {"synology_server", "SLAVE"},
+				}},
+			},
+			{
+				"standby_delay",
+				"Seconds on battery before the NAS enters Standby Mode, in which services stop and volumes are unmounted: from 0 to 259200 (72 hours), or -1 to wait until the battery is low.",
+				intCodec{at: at("delay_time"), lo: ptr(-1), hi: ptr(259200)},
+			},
+			{
+				"shutdown_ups",
+				"Shut down UPS when the system enters Standby Mode.",
+				flagOf("shutdown_device"),
+			},
+			{"network_server", "Enable network UPS server.", flagOf("ACL_enable")},
+			{
+				"network_server_clients",
+				"IP addresses of the devices allowed to use the network UPS server.",
+				stringListCodec{at("ACL_list")},
+			},
+		},
+	},
+
+	// --- External Devices ----------------------------------------------------
+	{
+		name:  "usb",
+		where: "Control Panel > External Devices > Settings",
+		api:   "SYNO.Core.ExternalDevice.Storage.Setting", version: 1,
+		fields: []field{
+			{"usb_ports_disabled", "Prohibit the use of USB port.", flagOf("forbid_usb")},
+			{
+				"non_admin_eject",
+				"Allow non-admin users to eject USB devices.",
+				flagOf("non_admin_eject"),
+			},
+			{"delayed_allocation", "Enable delayed allocation for ext4.", flagOf("delalloc")},
+		},
+	},
+
+	// --- Update & Restore ----------------------------------------------------
+	{
+		name:  "dsm_update",
+		where: "Control Panel > Update & Restore > DSM Update > Update Settings",
+		api:   "SYNO.Core.Upgrade.Setting", version: 4,
+		fields: []field{
+			{
+				"auto_update",
+				"Automatically install important updates, automatically install the latest updates, or notify and let you decide.",
+				enumCodec{at("autoupdate_type"), []choice{
+					{"important", "hotfix-security"}, {"latest", "hotfix"}, {"notify", "notify"},
+				}},
+			},
+			{
+				"schedule_week_days",
+				"Days of the week updates are installed, as DSM writes them: digits from 0 (Sunday) to 6, comma-separated.",
+				stringCodec{at("schedule", "week_day")},
+			},
+			{
+				"schedule_hour",
+				"Hour of the update window.",
+				intCodec{at: at("schedule", "hour"), lo: ptr(0), hi: ptr(23)},
+			},
+			{
+				"schedule_minute",
+				"Minute of the update window.",
+				intCodec{at: at("schedule", "minute"), lo: ptr(0), hi: ptr(59)},
+			},
+		},
+	},
+
+	// --- Applications --------------------------------------------------------
+	{
+		name:  "package_center",
+		where: "Package Center > Settings",
+		api:   "SYNO.Core.Package.Setting", version: 1,
+		fields: []field{
+			{
+				"auto_update",
+				"Package auto-update: off, all packages to important versions, all packages to the latest versions, or a policy per package.",
+				packageAutoUpdate,
+			},
+			{"email_notification", "Enable email notification.", flagOf("enable_email")},
+			{"desktop_notification", "Enable desktop notification.", flagOf("enable_dsm")},
+		},
+	},
+	{
+		name:  "security_advisor",
+		where: "Security Advisor > Advanced",
+		about: "The schedule of the security scan.",
+		api:   "SYNO.Core.SecurityScan.Conf", version: 1,
+		fields: []field{
+			{"scheduled", "Run the scan on a schedule.", flagOf("enableSchedule")},
+			{
+				"week_days",
+				"Days of the week the scan runs, as DSM writes them: digits from 0 (Sunday) to 6, comma-separated.",
+				textOf("weekday"),
+			},
+			{
+				"checklist",
+				"The checklist the scan uses, by DSM's name for it, such as `home`.",
+				textOf("defaultGroup"),
+			},
+		},
+	},
+
+	// --- Info Center ---------------------------------------------------------
+	{
+		name:  "analytics",
+		where: "Info Center > Device Analytics",
+		api:   "SYNO.Core.DataCollect", version: 1,
+		fields: []field{
+			{"enabled", "Enable sending device analytics to Synology.", flagOf("enable")},
+		},
+	},
+
+	// --- Login Portal --------------------------------------------------------
+	{
+		name:    "login_portal",
+		where:   "Control Panel > Login Portal > DSM",
+		about:   "DSM's own web server. A change of port moves DSM: point the provider's `host` at the new port.",
+		api:     "SYNO.Core.Web.DSM",
+		version: 2,
+		fields: []field{
+			{"http_port", "DSM's HTTP port.", portCodec("http_port")},
+			{"https_port", "DSM's HTTPS port.", portCodec("https_port")},
+			{
+				"https_redirect",
+				"Automatically redirect HTTP connections to HTTPS.",
+				flagOf("enable_https_redirect"),
+			},
+			{"hsts", "Enable HSTS: browsers keep to HTTPS.", flagOf("enable_hsts")},
+			{"http2", "Enable HTTP/2.", flagOf("enable_spdy")},
+			{"server_header_enabled", "Send a Server header.", flagOf("enable_server_header")},
+			{"server_header", "Custom Server header.", textOf("server_header")},
+			{
+				"bonjour",
+				"Enable Bonjour service discovery to locate the NAS.",
+				flagOf("enable_avahi"),
+			},
+			{
+				"ssdp",
+				"Enable Windows network discovery to allow access via web browsers.",
+				flagOf("enable_ssdp"),
+			},
+		},
+	},
+}
+
+// smbProtocols are the codes of DSM's SMB protocol lists.
+var smbProtocols = []choice{{"SMB1", 0}, {"SMB2", 1}, {"SMB2_LARGE_MTU", 2}, {"SMB3", 3}}
+
+// nfsMaxProtocol is DSM's "Maximum NFS protocol" list, which it keeps as two
+// keys: whether NFSv4 is on, and its highest minor version.
+var nfsMaxProtocol = combinedCodec{
+	from:    []string{"enable_nfs_v4", "enabled_minor_ver"},
+	choices: []string{"NFSv3", "NFSv4", "NFSv4.1"},
+	read: func(dsm map[string]any) (string, bool, error) {
+		if !anyKey(dsm, "enable_nfs_v4", "enabled_minor_ver") {
+			return "", false, nil
+		}
+		v4, err := flag(dsm, "enable_nfs_v4")
+		if err != nil {
+			return "", false, err
+		}
+		if !v4 {
+			return "NFSv3", true, nil
+		}
+		minor := int64(0)
+		if raw, ok := dsm["enabled_minor_ver"]; ok && raw != nil {
+			if minor, err = asInt(raw); err != nil {
+				return "", false, err
+			}
+		}
+		if minor >= 1 {
+			return "NFSv4.1", true, nil
+		}
+		return "NFSv4", true, nil
+	},
+	write: func(choice string) map[string]any {
+		minor := 0
+		if choice == "NFSv4.1" {
+			minor = 1
+		}
+		return map[string]any{"enable_nfs_v4": choice != "NFSv3", "enabled_minor_ver": minor}
+	},
+}
+
+// packageAutoUpdate is Package Center's auto-update choice, which it keeps
+// as three flags. This is how Package Center itself reads and writes them.
+var packageAutoUpdate = combinedCodec{
+	from:    []string{"enable_autoupdate", "autoupdateall", "autoupdateimportant"},
+	choices: []string{"disabled", "important", "latest", "custom"},
+	read: func(dsm map[string]any) (string, bool, error) {
+		if !anyKey(dsm, "enable_autoupdate") {
+			return "", false, nil
+		}
+		on, err := flag(dsm, "enable_autoupdate")
+		if err != nil {
+			return "", false, err
+		}
+		all, err := flag(dsm, "autoupdateall")
+		if err != nil {
+			return "", false, err
+		}
+		important, err := flag(dsm, "autoupdateimportant")
+		if err != nil {
+			return "", false, err
+		}
+		switch {
+		case !on:
+			return "disabled", true, nil
+		case all:
+			return "latest", true, nil
+		case important:
+			return "important", true, nil
+		}
+		return "custom", true, nil
+	},
+	write: func(choice string) map[string]any {
+		return map[string]any{
+			"enable_autoupdate":   choice != "disabled",
+			"autoupdateall":       choice == "latest",
+			"autoupdateimportant": choice == "important",
+		}
+	},
+}
+
+func ptr(n int64) *int64 { return &n }
+
+// Resources returns a resource for every page.
+func Resources() []func() resource.Resource {
+	out := make([]func() resource.Resource, len(pages))
+	for i, p := range pages {
+		out[i] = newResource(p)
+	}
+	return out
+}

@@ -98,7 +98,8 @@ The provider supports managing:
 - **File Station**: Files, folders, and ISO images
 - **Core System**: Packages, tasks, and events
 - **Shared Folders and Accounts**: Shared folders, local users, groups, and share permissions
-- **Any Other Setting**: The settings behind any DSM API, with `synology_api_settings`: file services, Terminal, security, time, hardware and the rest of Control Panel
+- **Settings**: A resource for each common page of Control Panel, `synology_settings_<page>`: file services, Terminal and SNMP, security, network, time, updates, hardware and power, with named arguments and readable values
+- **Any Other Setting**: The settings behind any other DSM API, with `synology_api_settings`
 - **Network Configuration**: Network interfaces and settings
 
 ## API Rate Limiting

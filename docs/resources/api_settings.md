@@ -3,7 +3,7 @@ page_title: "Api: synology_api_settings"
 subcategory: "Api"
 description: |-
   Manages the settings behind one DSM API: a Control Panel page such as Terminal, SMB or Auto Block, or a package's settings.
-  Most of DSM's settings have no resource of their own. They share one pattern instead: a get method that returns the settings and a set method that changes them. This resource follows that pattern for any API you name.
+  The common pages have a resource of their own, synology_settings_<page> (such as synology_settings_terminal or synology_settings_smb), with named arguments and readable values: prefer those. This resource is for every other page. Most of them share one pattern: a get method that returns the settings and a set method that changes them, and this resource follows that pattern for any API you name.
   Only what you write is managed. DSM returns status and capabilities next to the settings (a UPS's charge, whether the hardware has a fan). Terraform compares the keys in settings and ignores the rest, at every depth of a nested object. A list is compared whole, in order.Nothing is written when DSM already matches. Creating the resource reads the settings first and calls the write method only if a value differs, so bringing existing settings under Terraform changes nothing on the NAS.Destroying the resource leaves the settings as they are. Settings cannot be deleted; Terraform only stops managing them.A write sends every key in settings, as written. DSM's own UI does the same: several APIs reject a partial update. For a nested object, write all of its keys.
   To find an API's name and keys, open the page in DSM with the browser's network inspector, or read the API with the synology_api data source.
   It can be imported by the API's name, which brings in every key DSM returns, or by its arguments as JSON, which brings in only the keys you manage so that the first plan shows no change. See Import below.
@@ -13,7 +13,7 @@ description: |-
 
 Manages the settings behind one DSM API: a Control Panel page such as Terminal, SMB or Auto Block, or a package's settings.
 
-Most of DSM's settings have no resource of their own. They share one pattern instead: a `get` method that returns the settings and a `set` method that changes them. This resource follows that pattern for any API you name.
+The common pages have a resource of their own, `synology_settings_<page>` (such as `synology_settings_terminal` or `synology_settings_smb`), with named arguments and readable values: prefer those. This resource is for every other page. Most of them share one pattern: a `get` method that returns the settings and a `set` method that changes them, and this resource follows that pattern for any API you name.
 
 - **Only what you write is managed.** DSM returns status and capabilities next to the settings (a UPS's charge, whether the hardware has a fan). Terraform compares the keys in `settings` and ignores the rest, at every depth of a nested object. A list is compared whole, in order.
 - **Nothing is written when DSM already matches.** Creating the resource reads the settings first and calls the write method only if a value differs, so bringing existing settings under Terraform changes nothing on the NAS.

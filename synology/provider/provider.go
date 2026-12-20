@@ -29,6 +29,7 @@ import (
 	"github.com/synology-community/terraform-provider-synology/synology/provider/container"
 	"github.com/synology-community/terraform-provider-synology/synology/provider/core"
 	"github.com/synology-community/terraform-provider-synology/synology/provider/filestation"
+	"github.com/synology-community/terraform-provider-synology/synology/provider/settings"
 	"github.com/synology-community/terraform-provider-synology/synology/provider/virtualization"
 )
 
@@ -381,6 +382,7 @@ func (p *SynologyProvider) Resources(ctx context.Context) []func() resource.Reso
 	resp = append(resp, filestation.Resources()...)
 	resp = append(resp, virtualization.Resources()...)
 	resp = append(resp, container.Resources()...)
+	resp = append(resp, settings.Resources()...)
 
 	return resp
 }
