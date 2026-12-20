@@ -18,6 +18,7 @@ func Resources() []func() resource.Resource {
 		NewShareResource,
 		NewUserResource,
 		NewGroupResource,
+		NewGroupMembersResource,
 		NewSharePermissionResource,
 	}
 }
