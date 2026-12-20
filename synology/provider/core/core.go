@@ -76,5 +76,9 @@ func DataSources() []func() datasource.DataSource {
 		NewSystemServicesDataSource,
 		NewNetworkInterfacesDataSource,
 		NewNetworkBondsDataSource,
+		NewFirewallProfilesDataSource,
+		NewFirewallProfileDataSource,
+		NewFirewallAdaptersDataSource,
+		NewFirewallCountriesDataSource,
 	}
 }
