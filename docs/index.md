@@ -118,6 +118,20 @@ That command reads whatever the network delivers, so check the result against th
 
 `skip_cert_check = true` turns every check off. Anyone who can intercept the connection can then read the password and change DSM, so use it only on a network you trust completely, or in tests.
 
+## Task Scheduler
+
+A Task Scheduler task runs its script with every right of its owner, and a task owned by `root` runs with full control of DSM. So the provider writes tasks (`synology_core_task`, `synology_core_event`) only with an opt-in in the provider block:
+
+```hcl
+provider "synology" {
+  # ...
+  allow_script_tasks = true # create, change and run tasks
+  allow_root_tasks   = true # also tasks owned by root; needs allow_script_tasks
+}
+```
+
+`SYNOLOGY_ALLOW_SCRIPT_TASKS` and `SYNOLOGY_ALLOW_ROOT_TASKS` do the same, and accept only `true` or `false`. Without the opt-in, a plan that would create or change a task fails, and so does destroying a task that is set to run on destroy. Reading tasks, planning tasks that do not change, and destroying them need no opt-in.
+
 ## Supported Resources
 
 The provider supports managing:
@@ -187,6 +201,8 @@ provider "synology" {
 
 ### Optional
 
+- `allow_root_tasks` (Boolean) Also allow that for tasks owned by `root`, which run with full control of DSM: creating one, changing a task's owner to or from `root`, changing a root-owned task, and running one. Needs `allow_script_tasks`. Can be specified with the `SYNOLOGY_ALLOW_ROOT_TASKS` environment variable.
+- `allow_script_tasks` (Boolean) Allow creating and changing Task Scheduler tasks (`synology_core_task`, `synology_core_event`), and running them. A task runs its script with every right of its owner, so this is off by default. Destroying a task, and reading one, need no opt-in. Can be specified with the `SYNOLOGY_ALLOW_SCRIPT_TASKS` environment variable.
 - `ca_file` (String) Path of a PEM file whose certificates are trusted for DSM's certificate, in place of the system's roots: for example the certificate authority DSM created for its self-signed certificate. The certificate must still name the host in `host`. Can be specified with the `SYNOLOGY_CA_FILE` environment variable.
 - `host` (String) Remote Synology URL, e.g. `https://host:5001`. Can be specified with the `SYNOLOGY_HOST` environment variable.
 - `otp_secret` (String, Sensitive) OTP secret to use when connecting to Synology DSM. Can be specified with the `SYNOLOGY_OTP_SECRET` environment variable. Format: Valid RFC 4648 base32 TOTP secret: A-Z, 2-7, optional '=', spaces ignored.

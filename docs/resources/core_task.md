@@ -3,11 +3,14 @@ page_title: "Core: synology_core_task"
 subcategory: "Core"
 description: |-
   A scheduled task that runs a script (Control Panel > Task Scheduler > Create > Scheduled Task > User-defined script). A task of another kind, such as one a package creates, can be imported to manage whether it is enabled, but has no script to manage.
+  Creating or changing a task, and running one, needs allow_script_tasks = true in the provider block, and a task owned by root also needs allow_root_tasks = true: the script runs with every right of its owner. Reading and destroying a task need neither.
 ---
 
 # Core: Task (Resource)
 
 A scheduled task that runs a script (Control Panel > Task Scheduler > Create > Scheduled Task > User-defined script). A task of another kind, such as one a package creates, can be imported to manage whether it is enabled, but has no script to manage.
+
+**Creating or changing a task, and running one, needs `allow_script_tasks = true` in the provider block**, and a task owned by `root` also needs `allow_root_tasks = true`: the script runs with every right of its owner. Reading and destroying a task need neither.
 
 ## Example Usage
 

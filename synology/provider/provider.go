@@ -32,6 +32,7 @@ import (
 	"github.com/synology-community/terraform-provider-synology/synology/provider/filestation"
 	"github.com/synology-community/terraform-provider-synology/synology/provider/settings"
 	"github.com/synology-community/terraform-provider-synology/synology/provider/virtualization"
+	"github.com/synology-community/terraform-provider-synology/synology/providerdata"
 	"github.com/synology-community/terraform-provider-synology/synology/webapi"
 )
 
@@ -42,6 +43,8 @@ const (
 	SYNOLOGY_OTP_SECRET_ENV_VAR      = "SYNOLOGY_OTP_SECRET"
 	SYNOLOGY_SKIP_CERT_CHECK_ENV_VAR = "SYNOLOGY_SKIP_CERT_CHECK"
 	SYNOLOGY_CA_FILE_ENV_VAR         = "SYNOLOGY_CA_FILE"
+	SYNOLOGY_ALLOW_SCRIPT_TASKS      = "SYNOLOGY_ALLOW_SCRIPT_TASKS"
+	SYNOLOGY_ALLOW_ROOT_TASKS        = "SYNOLOGY_ALLOW_ROOT_TASKS"
 	SYNOLOGY_TLS_SPKI_SHA256_ENV_VAR = "SYNOLOGY_TLS_SPKI_SHA256"    // comma-separated
 	SYNOLOGY_SESSION_CACHE_MODE      = "SYNOLOGY_SESSION_CACHE"      // auto | keyring | file | memory | off
 	SYNOLOGY_SESSION_CACHE_PATH      = "SYNOLOGY_SESSION_CACHE_PATH" // when mode=file
@@ -70,6 +73,9 @@ type SynologyProviderModel struct {
 	CAFile        types.String `tfsdk:"ca_file"`
 	TLSSpkiSHA256 types.Set    `tfsdk:"tls_spki_sha256"`
 	SessionCache  types.Object `tfsdk:"session_cache"`
+
+	AllowScriptTasks types.Bool `tfsdk:"allow_script_tasks"`
+	AllowRootTasks   types.Bool `tfsdk:"allow_root_tasks"`
 }
 
 var (
@@ -99,6 +105,24 @@ func getBoolWithEnvFallback(attr types.Bool, envVar string, defaultValue bool) b
 		}
 	}
 	return defaultValue
+}
+
+// strictBool returns a bool argument, or else its environment variable,
+// refusing a value that is not a boolean: an opt-in that is mistyped must not
+// quietly mean "no", nor "yes".
+func strictBool(attr types.Bool, envVar string) (bool, error) {
+	if !attr.IsNull() && !attr.IsUnknown() {
+		return attr.ValueBool(), nil
+	}
+	v := os.Getenv(envVar)
+	if v == "" {
+		return false, nil
+	}
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		return false, fmt.Errorf("%s is %q: set it to true or false", envVar, v)
+	}
+	return b, nil
 }
 
 func (p *SynologyProvider) Metadata(
@@ -186,6 +210,20 @@ func (p *SynologyProvider) Schema(
 				ElementType: types.StringType,
 				Optional:    true,
 			},
+			"allow_script_tasks": schema.BoolAttribute{
+				MarkdownDescription: "Allow creating and changing Task Scheduler tasks (`synology_core_task`, " +
+					"`synology_core_event`), and running them. A task runs its script with every right of its owner, " +
+					"so this is off by default. Destroying a task, and reading one, need no opt-in. Can be specified " +
+					"with the `SYNOLOGY_ALLOW_SCRIPT_TASKS` environment variable.",
+				Optional: true,
+			},
+			"allow_root_tasks": schema.BoolAttribute{
+				MarkdownDescription: "Also allow that for tasks owned by `root`, which run with full control of DSM: " +
+					"creating one, changing a task's owner to or from `root`, changing a root-owned task, and running " +
+					"one. Needs `allow_script_tasks`. Can be specified with the `SYNOLOGY_ALLOW_ROOT_TASKS` " +
+					"environment variable.",
+				Optional: true,
+			},
 			"session_cache": schema.SingleNestedAttribute{
 				MarkdownDescription: "Session cache configuration. Supports caching Synology DSM sessions to reduce login frequency.",
 				Optional:            true,
@@ -243,6 +281,30 @@ func (p *SynologyProvider) Configure(
 	} else {
 		tlsOptions.pins = splitPins(os.Getenv(SYNOLOGY_TLS_SPKI_SHA256_ENV_VAR))
 	}
+	options := providerdata.Options{User: user}
+	var optErr error
+	if options.AllowScriptTasks, optErr = strictBool(data.AllowScriptTasks, SYNOLOGY_ALLOW_SCRIPT_TASKS); optErr != nil {
+		resp.Diagnostics.AddAttributeError(path.Root("allow_script_tasks"), "Invalid provider configuration", optErr.Error())
+	}
+	if options.AllowRootTasks, optErr = strictBool(data.AllowRootTasks, SYNOLOGY_ALLOW_ROOT_TASKS); optErr != nil {
+		resp.Diagnostics.AddAttributeError(path.Root("allow_root_tasks"), "Invalid provider configuration", optErr.Error())
+	}
+	if options.AllowRootTasks && !options.AllowScriptTasks {
+		resp.Diagnostics.AddAttributeError(
+			path.Root("allow_root_tasks"),
+			"Invalid provider configuration",
+			"allow_root_tasks needs allow_script_tasks: root-owned tasks are script tasks too",
+		)
+	}
+	// setData hands the signed-in client to resources, data sources and
+	// actions, with the settings they consult before a write.
+	setData := func(c *client.Client) {
+		d := &providerdata.Data{Api: c, Options: options}
+		resp.DataSourceData = d
+		resp.ResourceData = d
+		resp.ActionData = d
+	}
+
 	tlsConfig, tlsErr := tlsOptions.config()
 	if tlsErr != nil {
 		resp.Diagnostics.AddError("Invalid TLS configuration", tlsErr.Error())
@@ -344,8 +406,7 @@ func (p *SynologyProvider) Configure(
 					)
 					if alive, _ := c.IsSessionAlive(ctx); alive {
 						tflog.Info(ctx, "reused cached Synology session")
-						resp.DataSourceData = c
-						resp.ResourceData = c
+						setData(c)
 						return
 					}
 					tflog.Info(ctx, "cached Synology session expired")
@@ -419,9 +480,7 @@ func (p *SynologyProvider) Configure(
 	}
 
 	if c, ok := v.(*client.Client); ok {
-		resp.DataSourceData = c
-		resp.ResourceData = c
-		resp.ActionData = c
+		setData(c)
 		return
 	}
 
@@ -434,9 +493,7 @@ func (p *SynologyProvider) Configure(
 	}
 
 	if c, ok := cli.(*client.Client); ok {
-		resp.DataSourceData = c
-		resp.ResourceData = c
-		resp.ActionData = c
+		setData(c)
 	}
 }
 

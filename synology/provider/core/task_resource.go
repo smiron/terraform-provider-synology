@@ -21,6 +21,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/synology-community/go-synology"
 	"github.com/synology-community/go-synology/pkg/api/core"
+	"github.com/synology-community/terraform-provider-synology/synology/providerdata"
 	"github.com/synology-community/terraform-provider-synology/synology/util"
 	"github.com/synology-community/terraform-provider-synology/synology/webapi"
 )
@@ -44,7 +45,10 @@ type TaskResourceModel struct {
 	When types.String `tfsdk:"when"`
 }
 
-var _ resource.Resource = &TaskResource{}
+var (
+	_ resource.Resource               = &TaskResource{}
+	_ resource.ResourceWithModifyPlan = &TaskResource{}
+)
 
 func NewTaskResource() resource.Resource {
 	return &TaskResource{}
@@ -55,6 +59,10 @@ type TaskResource struct {
 	// raw reaches SYNO.Core.TaskScheduler directly: the client's TaskGet
 	// decodes neither a task's schedule nor its script.
 	raw synology.Api
+	// options are the provider's opt-ins; configured says whether they have
+	// been read, which ModifyPlan needs to know.
+	options    providerdata.Options
+	configured bool
 }
 
 const (
@@ -110,6 +118,10 @@ func (p *TaskResource) Create(
 		resp.Diagnostics.AddError("Name is required", "Name is required")
 		return
 	}
+	resp.Diagnostics.Append(scriptOptIn(p.options, "create", data.User.ValueString())...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
 
 	taskReq, err := getTaskRequest(data)
 	if err != nil {
@@ -162,6 +174,12 @@ func (p *TaskResource) Update(
 	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
 
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	resp.Diagnostics.Append(scriptOptIn(
+		p.options, "change", knownOwners(plan.User.ValueString(), state.User.ValueString())...,
+	)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -249,6 +267,10 @@ func (p *TaskResource) Delete(
 	}
 
 	if data.Run.ValueBool() && data.When.ValueString() == "destroy" {
+		resp.Diagnostics.Append(scriptOptIn(p.options, "run", data.User.ValueString())...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
 		err := p.client.TaskRun(ctx, data.ID.ValueInt64())
 		if err != nil {
 			resp.Diagnostics.AddError("Failed to run task", err.Error())
@@ -321,7 +343,10 @@ func (p *TaskResource) Schema(
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "A scheduled task that runs a script (Control Panel > Task Scheduler > Create > " +
 			"Scheduled Task > User-defined script). A task of another kind, such as one a package creates, " +
-			"can be imported to manage whether it is enabled, but has no script to manage.",
+			"can be imported to manage whether it is enabled, but has no script to manage.\n\n" +
+			"**Creating or changing a task, and running one, needs `allow_script_tasks = true` in the provider " +
+			"block**, and a task owned by `root` also needs `allow_root_tasks = true`: the script runs with every " +
+			"right of its owner. Reading and destroying a task need neither.",
 
 		Attributes: map[string]schema.Attribute{
 			"id": schema.Int64Attribute{
@@ -470,6 +495,46 @@ func (f *TaskResource) Configure(
 
 	f.client = client.CoreAPI()
 	f.raw = client
+	f.options = providerdata.OptionsOf(req.ProviderData)
+	f.configured = true
+}
+
+// ModifyPlan implements resource.ResourceWithModifyPlan. It refuses, at plan
+// time, a change the provider's opt-ins do not allow. Create, Update and
+// Delete check again: the provider may not be configured during a plan.
+func (f *TaskResource) ModifyPlan(
+	ctx context.Context,
+	req resource.ModifyPlanRequest,
+	resp *resource.ModifyPlanResponse,
+) {
+	if !f.configured {
+		return
+	}
+	var state TaskResourceModel
+	if !req.State.Raw.IsNull() {
+		resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	}
+	if req.Plan.Raw.IsNull() {
+		if state.Run.ValueBool() && state.When.ValueString() == "destroy" {
+			resp.Diagnostics.Append(scriptOptIn(f.options, "run", state.User.ValueString())...)
+		}
+		return
+	}
+	if req.Plan.Raw.Equal(req.State.Raw) {
+		return
+	}
+	var plan TaskResourceModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	action := "change"
+	if req.State.Raw.IsNull() {
+		action = "create"
+	}
+	resp.Diagnostics.Append(scriptOptIn(
+		f.options, action, knownOwners(plan.User.ValueString(), state.User.ValueString())...,
+	)...)
 }
 
 func (p *TaskResource) ImportState(

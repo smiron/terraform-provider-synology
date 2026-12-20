@@ -3,11 +3,14 @@ page_title: "Core: synology_core_event"
 subcategory: "Core"
 description: |-
   A triggered task that runs a script at boot-up or shutdown (Control Panel > Task Scheduler > Create > Triggered Task > User-defined script).
+  Creating or changing a task, and running one, needs allow_script_tasks = true in the provider block, and a task owned by root also needs allow_root_tasks = true: the script runs with every right of its owner. Reading and destroying a task need neither.
 ---
 
 # Core: Event (Resource)
 
 A triggered task that runs a script at boot-up or shutdown (Control Panel > Task Scheduler > Create > Triggered Task > User-defined script).
+
+**Creating or changing a task, and running one, needs `allow_script_tasks = true` in the provider block**, and a task owned by `root` also needs `allow_root_tasks = true`: the script runs with every right of its owner. Reading and destroying a task need neither.
 
 ## Example Usage
 

@@ -118,6 +118,20 @@ That command reads whatever the network delivers, so check the result against th
 
 `skip_cert_check = true` turns every check off. Anyone who can intercept the connection can then read the password and change DSM, so use it only on a network you trust completely, or in tests.
 
+## Task Scheduler
+
+A Task Scheduler task runs its script with every right of its owner, and a task owned by `root` runs with full control of DSM. So the provider writes tasks (`synology_core_task`, `synology_core_event`) only with an opt-in in the provider block:
+
+```hcl
+provider "synology" {
+  # ...
+  allow_script_tasks = true # create, change and run tasks
+  allow_root_tasks   = true # also tasks owned by root; needs allow_script_tasks
+}
+```
+
+`SYNOLOGY_ALLOW_SCRIPT_TASKS` and `SYNOLOGY_ALLOW_ROOT_TASKS` do the same, and accept only `true` or `false`. Without the opt-in, a plan that would create or change a task fails, and so does destroying a task that is set to run on destroy. Reading tasks, planning tasks that do not change, and destroying them need no opt-in.
+
 ## Supported Resources
 
 The provider supports managing:

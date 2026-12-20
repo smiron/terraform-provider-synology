@@ -23,6 +23,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/synology-community/go-synology"
 	"github.com/synology-community/go-synology/pkg/api/core"
+	"github.com/synology-community/terraform-provider-synology/synology/providerdata"
 	"github.com/synology-community/terraform-provider-synology/synology/webapi"
 )
 
@@ -41,6 +42,7 @@ type EventResourceModel struct {
 var (
 	_ resource.Resource                = &EventResource{}
 	_ resource.ResourceWithImportState = &EventResource{}
+	_ resource.ResourceWithModifyPlan  = &EventResource{}
 )
 
 func NewEventResource() resource.Resource {
@@ -49,6 +51,10 @@ func NewEventResource() resource.Resource {
 
 type EventResource struct {
 	client core.Api
+	// options are the provider's opt-ins; configured says whether they have
+	// been read, which ModifyPlan needs to know.
+	options    providerdata.Options
+	configured bool
 }
 
 // Create implements resource.Resource.
@@ -65,6 +71,10 @@ func (p *EventResource) Create(
 
 	if data.Name.IsNull() || data.Name.IsUnknown() {
 		resp.Diagnostics.AddError("Name is required", "Name is required")
+		return
+	}
+	resp.Diagnostics.Append(scriptOptIn(p.options, "create", data.User.ValueString())...)
+	if resp.Diagnostics.HasError() {
 		return
 	}
 
@@ -130,6 +140,12 @@ func (p *EventResource) Update(
 	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
 
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	resp.Diagnostics.Append(scriptOptIn(
+		p.options, "change", knownOwners(plan.User.ValueString(), state.User.ValueString())...,
+	)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -214,6 +230,10 @@ func (p *EventResource) Delete(
 	}
 
 	if data.Run.ValueBool() && slices.Contains(when, "destroy") {
+		resp.Diagnostics.Append(scriptOptIn(p.options, "run", data.User.ValueString())...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
 		err := p.client.EventRun(ctx, data.Name.ValueString())
 		if err != nil {
 			resp.Diagnostics.AddError("Failed to run event", err.Error())
@@ -299,7 +319,10 @@ func (p *EventResource) Schema(
 ) {
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "A triggered task that runs a script at boot-up or shutdown (Control Panel > " +
-			"Task Scheduler > Create > Triggered Task > User-defined script).",
+			"Task Scheduler > Create > Triggered Task > User-defined script).\n\n" +
+			"**Creating or changing a task, and running one, needs `allow_script_tasks = true` in the provider " +
+			"block**, and a task owned by `root` also needs `allow_root_tasks = true`: the script runs with every " +
+			"right of its owner. Reading and destroying a task need neither.",
 
 		Attributes: map[string]schema.Attribute{
 			"name": schema.StringAttribute{
@@ -370,6 +393,46 @@ func (p *EventResource) Schema(
 	}
 }
 
+// ModifyPlan implements resource.ResourceWithModifyPlan. It refuses, at plan
+// time, a change the provider's opt-ins do not allow. Create, Update and
+// Delete check again: the provider may not be configured during a plan.
+func (f *EventResource) ModifyPlan(
+	ctx context.Context,
+	req resource.ModifyPlanRequest,
+	resp *resource.ModifyPlanResponse,
+) {
+	if !f.configured {
+		return
+	}
+	var state EventResourceModel
+	if !req.State.Raw.IsNull() {
+		resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	}
+	if req.Plan.Raw.IsNull() {
+		when := []string{}
+		resp.Diagnostics.Append(state.When.ElementsAs(ctx, &when, true)...)
+		if state.Run.ValueBool() && slices.Contains(when, "destroy") {
+			resp.Diagnostics.Append(scriptOptIn(f.options, "run", state.User.ValueString())...)
+		}
+		return
+	}
+	if req.Plan.Raw.Equal(req.State.Raw) {
+		return
+	}
+	var plan EventResourceModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	action := "change"
+	if req.State.Raw.IsNull() {
+		action = "create"
+	}
+	resp.Diagnostics.Append(scriptOptIn(
+		f.options, action, knownOwners(plan.User.ValueString(), state.User.ValueString())...,
+	)...)
+}
+
 func (f *EventResource) Configure(
 	ctx context.Context,
 	req resource.ConfigureRequest,
@@ -382,6 +445,8 @@ func (f *EventResource) Configure(
 
 	if client, ok := req.ProviderData.(synology.Api); ok {
 		f.client = client.CoreAPI()
+		f.options = providerdata.OptionsOf(req.ProviderData)
+		f.configured = true
 	} else {
 		resp.Diagnostics.AddError(
 			"Unexpected Data Source Configure Type",
