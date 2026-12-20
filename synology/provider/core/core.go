@@ -28,6 +28,8 @@ func Resources() []func() resource.Resource {
 		NewApplicationPortalResource,
 		NewISCSILUNResource,
 		NewISCSITargetResource,
+		NewUserQuotaResource,
+		NewGroupQuotaResource,
 	}
 }
 
