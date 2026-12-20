@@ -1,0 +1,549 @@
+package core
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/path"
+	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/types"
+	"github.com/synology-community/go-synology"
+	"github.com/synology-community/terraform-provider-synology/synology/webapi"
+)
+
+const (
+	shareAPI = "SYNO.Core.Share"
+
+	// shareNotFound is what SYNO.Core.Share answers for a shared folder
+	// that does not exist.
+	shareNotFound = 402
+)
+
+// shareAdditional names the optional fields a read asks for. DSM returns
+// hide_unreadable only with "advance_setting", and the Recycle Bin's two
+// fields only with "recyclebin".
+var shareAdditional = []string{
+	"encryption", "hidden", "recyclebin", "advance_setting",
+	"share_quota", "enable_share_cow", "enable_share_compress",
+}
+
+type ShareResourceModel struct {
+	ID                  types.String `tfsdk:"id"`
+	Name                types.String `tfsdk:"name"`
+	Volume              types.String `tfsdk:"volume"`
+	Description         types.String `tfsdk:"description"`
+	Hidden              types.Bool   `tfsdk:"hidden"`
+	HideUnreadable      types.Bool   `tfsdk:"hide_unreadable"`
+	RecycleBin          types.Bool   `tfsdk:"recycle_bin"`
+	RecycleBinAdminOnly types.Bool   `tfsdk:"recycle_bin_admin_only"`
+	DataChecksum        types.Bool   `tfsdk:"data_checksum"`
+	Compression         types.Bool   `tfsdk:"compression"`
+	QuotaMB             types.Int64  `tfsdk:"quota_mb"`
+	Encrypted           types.Bool   `tfsdk:"encrypted"`
+	UUID                types.String `tfsdk:"uuid"`
+	DeletionProtection  types.Bool   `tfsdk:"deletion_protection"`
+}
+
+// shareInfo is a shared folder as SYNO.Core.Share returns it.
+type shareInfo struct {
+	Name                string  `json:"name"`
+	VolPath             string  `json:"vol_path"`
+	Desc                string  `json:"desc"`
+	Hidden              bool    `json:"hidden"`
+	HideUnreadable      bool    `json:"hide_unreadable"`
+	EnableRecycleBin    bool    `json:"enable_recycle_bin"`
+	RecycleBinAdminOnly bool    `json:"recycle_bin_admin_only"`
+	EnableShareCow      bool    `json:"enable_share_cow"`
+	EnableShareCompress bool    `json:"enable_share_compress"`
+	QuotaValue          float64 `json:"quota_value"`
+	Encryption          int     `json:"encryption"`
+	UUID                string  `json:"uuid"`
+}
+
+var (
+	_ resource.Resource                = &ShareResource{}
+	_ resource.ResourceWithImportState = &ShareResource{}
+	_ resource.ResourceWithModifyPlan  = &ShareResource{}
+)
+
+func NewShareResource() resource.Resource {
+	return &ShareResource{}
+}
+
+type ShareResource struct {
+	client synology.Api
+}
+
+// Metadata implements resource.Resource.
+func (r *ShareResource) Metadata(
+	_ context.Context,
+	req resource.MetadataRequest,
+	resp *resource.MetadataResponse,
+) {
+	resp.TypeName = buildName(req.ProviderTypeName, "share")
+}
+
+// Schema implements resource.Resource.
+func (r *ShareResource) Schema(
+	_ context.Context,
+	_ resource.SchemaRequest,
+	resp *resource.SchemaResponse,
+) {
+	resp.Schema = schema.Schema{
+		MarkdownDescription: `A shared folder (Control Panel > Shared Folder).
+
+**Destroying a shared folder deletes its data.** The resource therefore refuses to be destroyed while ` + "`deletion_protection`" + ` is ` + "`true`" + `, which is the default: set it to ` + "`false`" + ` and apply before destroying. To stop managing a shared folder without deleting it, use ` + "`terraform state rm`" + ` or a ` + "`removed`" + ` block.
+
+An argument that is left out is not managed: the shared folder keeps the value it has, or gets DSM's default when it is created.
+
+The resource does not create encrypted shared folders, move a shared folder to another volume, or manage who may access it (see ` + "`synology_core_share_permission`" + `).
+
+## Import
+
+By name:
+
+` + "```shell" + `
+terraform import synology_core_share.photo photo
+` + "```" + `
+`,
+
+		Attributes: map[string]schema.Attribute{
+			"id": schema.StringAttribute{
+				MarkdownDescription: "The shared folder's name.",
+				Computed:            true,
+			},
+			"name": schema.StringAttribute{
+				MarkdownDescription: "The shared folder's name. Changing it renames the shared folder.",
+				Required:            true,
+				Validators: []validator.String{
+					stringvalidator.LengthAtLeast(1),
+				},
+			},
+			"volume": schema.StringAttribute{
+				MarkdownDescription: "The volume the shared folder is on, as a path: `/volume1`. " +
+					"It cannot be changed here: move the shared folder in DSM, then update this value.",
+				Required: true,
+				Validators: []validator.String{
+					stringvalidator.RegexMatches(
+						volumePathPattern,
+						"must be a volume path such as /volume1",
+					),
+				},
+			},
+			"description": schema.StringAttribute{
+				MarkdownDescription: "The shared folder's description.",
+				Optional:            true,
+				Computed:            true,
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
+			},
+			"hidden": schema.BoolAttribute{
+				MarkdownDescription: "Hide the shared folder in \"My Network Places\".",
+				Optional:            true,
+				Computed:            true,
+				PlanModifiers: []planmodifier.Bool{
+					boolplanmodifier.UseStateForUnknown(),
+				},
+			},
+			"hide_unreadable": schema.BoolAttribute{
+				MarkdownDescription: "Hide sub-folders and files from users without permissions.",
+				Optional:            true,
+				Computed:            true,
+				PlanModifiers: []planmodifier.Bool{
+					boolplanmodifier.UseStateForUnknown(),
+				},
+			},
+			"recycle_bin": schema.BoolAttribute{
+				MarkdownDescription: "Keep deleted files in a Recycle Bin.",
+				Optional:            true,
+				Computed:            true,
+				PlanModifiers: []planmodifier.Bool{
+					boolplanmodifier.UseStateForUnknown(),
+				},
+			},
+			"recycle_bin_admin_only": schema.BoolAttribute{
+				MarkdownDescription: "Let only administrators open the Recycle Bin.",
+				Optional:            true,
+				Computed:            true,
+				PlanModifiers: []planmodifier.Bool{
+					boolplanmodifier.UseStateForUnknown(),
+				},
+			},
+			"data_checksum": schema.BoolAttribute{
+				MarkdownDescription: "Enable data checksum for advanced data integrity. Btrfs volumes only.",
+				Optional:            true,
+				Computed:            true,
+				PlanModifiers: []planmodifier.Bool{
+					boolplanmodifier.UseStateForUnknown(),
+				},
+			},
+			"compression": schema.BoolAttribute{
+				MarkdownDescription: "Enable file compression. Btrfs volumes only.",
+				Optional:            true,
+				Computed:            true,
+				PlanModifiers: []planmodifier.Bool{
+					boolplanmodifier.UseStateForUnknown(),
+				},
+			},
+			"quota_mb": schema.Int64Attribute{
+				MarkdownDescription: "The shared folder's quota in MB. `0` means no quota.",
+				Optional:            true,
+				Computed:            true,
+				Validators: []validator.Int64{
+					int64validator.AtLeast(0),
+				},
+				PlanModifiers: []planmodifier.Int64{
+					int64planmodifier.UseStateForUnknown(),
+				},
+			},
+			"encrypted": schema.BoolAttribute{
+				MarkdownDescription: "Whether the shared folder is encrypted.",
+				Computed:            true,
+				PlanModifiers: []planmodifier.Bool{
+					boolplanmodifier.UseStateForUnknown(),
+				},
+			},
+			"uuid": schema.StringAttribute{
+				MarkdownDescription: "The identifier DSM gave the shared folder.",
+				Computed:            true,
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
+			},
+			"deletion_protection": schema.BoolAttribute{
+				MarkdownDescription: "Refuse to destroy the shared folder. Defaults to `true`. Destroying a shared " +
+					"folder deletes its data, so this must be set to `false`, and applied, before a destroy is allowed.",
+				Optional: true,
+				Computed: true,
+				Default:  booldefault.StaticBool(true),
+			},
+		},
+	}
+}
+
+// Configure implements resource.ResourceWithConfigure.
+func (r *ShareResource) Configure(
+	_ context.Context,
+	req resource.ConfigureRequest,
+	resp *resource.ConfigureResponse,
+) {
+	r.client = configureClient(req.ProviderData, &resp.Diagnostics)
+}
+
+// get reads one shared folder. The second result is false when it does not
+// exist.
+func (r *ShareResource) get(ctx context.Context, name string) (shareInfo, bool, error) {
+	var info shareInfo
+	err := webapi.CallInto(ctx, r.client, shareAPI, "get", 1, webapi.Params{
+		"name":       name,
+		"additional": shareAdditional,
+	}, &info)
+	if webapi.IsCode(err, shareNotFound) {
+		return info, false, nil
+	}
+	if err != nil {
+		return info, false, err
+	}
+	return info, true, nil
+}
+
+// apply copies what DSM returned into the model.
+func (m *ShareResourceModel) apply(info shareInfo) {
+	m.ID = types.StringValue(info.Name)
+	m.Name = types.StringValue(info.Name)
+	m.Volume = types.StringValue(info.VolPath)
+	m.Description = types.StringValue(info.Desc)
+	m.Hidden = types.BoolValue(info.Hidden)
+	m.HideUnreadable = types.BoolValue(info.HideUnreadable)
+	m.RecycleBin = types.BoolValue(info.EnableRecycleBin)
+	m.RecycleBinAdminOnly = types.BoolValue(info.RecycleBinAdminOnly)
+	m.DataChecksum = types.BoolValue(info.EnableShareCow)
+	m.Compression = types.BoolValue(info.EnableShareCompress)
+	m.QuotaMB = types.Int64Value(int64(info.QuotaValue))
+	m.Encrypted = types.BoolValue(info.Encryption != 0)
+	m.UUID = types.StringValue(info.UUID)
+}
+
+// settle fills what the plan left unknown from what DSM now has, and reports
+// the attributes where DSM has another value than the plan asked for.
+func (m *ShareResourceModel) settle(info shareInfo) settled {
+	var s settled
+	m.ID = types.StringValue(info.Name)
+	s.str("name", &m.Name, info.Name)
+	s.str("volume", &m.Volume, info.VolPath)
+	s.str("description", &m.Description, info.Desc)
+	s.boolean("hidden", &m.Hidden, info.Hidden)
+	s.boolean("hide_unreadable", &m.HideUnreadable, info.HideUnreadable)
+	s.boolean("recycle_bin", &m.RecycleBin, info.EnableRecycleBin)
+	s.boolean("recycle_bin_admin_only", &m.RecycleBinAdminOnly, info.RecycleBinAdminOnly)
+	s.boolean("data_checksum", &m.DataChecksum, info.EnableShareCow)
+	s.boolean("compression", &m.Compression, info.EnableShareCompress)
+	s.integer("quota_mb", &m.QuotaMB, int64(info.QuotaValue))
+	m.Encrypted = types.BoolValue(info.Encryption != 0)
+	m.UUID = types.StringValue(info.UUID)
+	return s
+}
+
+// ModifyPlan implements resource.ResourceWithModifyPlan. The id is the name,
+// so it is known as soon as the name is, including across a rename.
+func (r *ShareResource) ModifyPlan(
+	ctx context.Context,
+	req resource.ModifyPlanRequest,
+	resp *resource.ModifyPlanResponse,
+) {
+	if req.Plan.Raw.IsNull() {
+		return
+	}
+	var name types.String
+	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root("name"), &name)...)
+	if resp.Diagnostics.HasError() || name.IsUnknown() || name.IsNull() {
+		return
+	}
+	resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("id"), name)...)
+}
+
+// shareinfo builds the "shareinfo" parameter of a create or a set, as DSM's
+// own dialog does: name, volume and description always, each other field only
+// when it is set, so that a field left out of configuration is left alone.
+// original is the name the shared folder has now, empty for a new one.
+func (m ShareResourceModel) shareinfo(original string) map[string]any {
+	info := map[string]any{
+		"name":     m.Name.ValueString(),
+		"vol_path": m.Volume.ValueString(),
+		"desc":     m.Description.ValueString(),
+		"name_org": original,
+	}
+	for name, value := range map[string]types.Bool{
+		"hidden":                 m.Hidden,
+		"hide_unreadable":        m.HideUnreadable,
+		"enable_recycle_bin":     m.RecycleBin,
+		"recycle_bin_admin_only": m.RecycleBinAdminOnly,
+		"enable_share_cow":       m.DataChecksum,
+		"enable_share_compress":  m.Compression,
+	} {
+		if !value.IsNull() && !value.IsUnknown() {
+			info[name] = value.ValueBool()
+		}
+	}
+	if !m.QuotaMB.IsNull() && !m.QuotaMB.IsUnknown() {
+		info["share_quota"] = m.QuotaMB.ValueInt64()
+	}
+	return info
+}
+
+// write creates or changes a shared folder and returns it as DSM then has it.
+func (r *ShareResource) write(
+	ctx context.Context,
+	method string,
+	m ShareResourceModel,
+	original string,
+) (shareInfo, error) {
+	name := m.Name.ValueString()
+	err := webapi.Write(func() error {
+		_, callErr := webapi.Call(ctx, r.client, shareAPI, method, 1, webapi.Params{
+			"name":      name,
+			"shareinfo": m.shareinfo(original),
+		})
+		return callErr
+	})
+	if err != nil {
+		return shareInfo{}, err
+	}
+	info, found, err := r.get(ctx, name)
+	if err != nil {
+		return shareInfo{}, err
+	}
+	if !found {
+		return shareInfo{}, fmt.Errorf(
+			"%s %s succeeded, but DSM has no shared folder named %q afterwards",
+			shareAPI,
+			method,
+			name,
+		)
+	}
+	return info, nil
+}
+
+// Create implements resource.Resource.
+func (r *ShareResource) Create(
+	ctx context.Context,
+	req resource.CreateRequest,
+	resp *resource.CreateResponse,
+) {
+	var plan ShareResourceModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	name := plan.Name.ValueString()
+	_, exists, err := r.get(ctx, name)
+	if err != nil {
+		resp.Diagnostics.AddError("Failed to read shared folder", err.Error())
+		return
+	}
+	if exists {
+		resp.Diagnostics.AddError(
+			"Shared folder already exists",
+			fmt.Sprintf(
+				"DSM already has a shared folder named %q. To manage it, import it: "+
+					"terraform import <address> %s", name, name,
+			),
+		)
+		return
+	}
+
+	info, err := r.write(ctx, "create", plan, "")
+	if err != nil {
+		resp.Diagnostics.AddError("Failed to create shared folder", err.Error())
+		return
+	}
+
+	s := plan.settle(info)
+	s.warn(&resp.Diagnostics, fmt.Sprintf("shared folder %q", name))
+	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+}
+
+// Read implements resource.Resource.
+func (r *ShareResource) Read(
+	ctx context.Context,
+	req resource.ReadRequest,
+	resp *resource.ReadResponse,
+) {
+	var state ShareResourceModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	info, found, err := r.get(ctx, state.ID.ValueString())
+	if err != nil {
+		resp.Diagnostics.AddError("Failed to read shared folder", err.Error())
+		return
+	}
+	if !found {
+		resp.State.RemoveResource(ctx)
+		return
+	}
+
+	state.apply(info)
+	// An import leaves this unset. It lives only in state, so it takes the
+	// default, which is what configuration has unless it says otherwise.
+	if state.DeletionProtection.IsNull() {
+		state.DeletionProtection = types.BoolValue(true)
+	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
+}
+
+// changed reports whether the plan differs from the state in anything DSM
+// holds. deletion_protection is not such a thing: it exists only in state.
+func (m ShareResourceModel) changed(state ShareResourceModel) bool {
+	return !m.Name.Equal(state.Name) ||
+		!m.Description.Equal(state.Description) ||
+		!m.Hidden.Equal(state.Hidden) ||
+		!m.HideUnreadable.Equal(state.HideUnreadable) ||
+		!m.RecycleBin.Equal(state.RecycleBin) ||
+		!m.RecycleBinAdminOnly.Equal(state.RecycleBinAdminOnly) ||
+		!m.DataChecksum.Equal(state.DataChecksum) ||
+		!m.Compression.Equal(state.Compression) ||
+		!m.QuotaMB.Equal(state.QuotaMB)
+}
+
+// Update implements resource.Resource.
+func (r *ShareResource) Update(
+	ctx context.Context,
+	req resource.UpdateRequest,
+	resp *resource.UpdateResponse,
+) {
+	var plan, state ShareResourceModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	if !plan.Volume.Equal(state.Volume) {
+		resp.Diagnostics.AddAttributeError(
+			path.Root("volume"),
+			"Moving a shared folder is not supported",
+			fmt.Sprintf(
+				"%q is on %s. Moving it to %s copies all its data and can take hours, so this resource does not "+
+					"do it: move the shared folder in DSM, then update volume.",
+				state.Name.ValueString(),
+				state.Volume.ValueString(),
+				plan.Volume.ValueString(),
+			),
+		)
+		return
+	}
+
+	if plan.changed(state) {
+		info, err := r.write(ctx, "set", plan, state.Name.ValueString())
+		if err != nil {
+			resp.Diagnostics.AddError("Failed to update shared folder", err.Error())
+			return
+		}
+		s := plan.settle(info)
+		s.warn(&resp.Diagnostics, fmt.Sprintf("shared folder %q", plan.Name.ValueString()))
+	}
+
+	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+}
+
+// Delete implements resource.Resource.
+func (r *ShareResource) Delete(
+	ctx context.Context,
+	req resource.DeleteRequest,
+	resp *resource.DeleteResponse,
+) {
+	var state ShareResourceModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	name := state.ID.ValueString()
+	if !state.DeletionProtection.IsNull() && state.DeletionProtection.ValueBool() {
+		resp.Diagnostics.AddError(
+			"Shared folder is protected from deletion",
+			fmt.Sprintf(
+				"Destroying %q would delete the shared folder and all the data in it. If that is intended, set "+
+					"deletion_protection = false, apply, and destroy again. To stop managing it and keep the "+
+					"data, remove it from state instead (terraform state rm, or a removed block).",
+				name,
+			),
+		)
+		return
+	}
+
+	err := webapi.Write(func() error {
+		_, callErr := webapi.Call(ctx, r.client, shareAPI, "delete", 1, webapi.Params{
+			"name": []string{name},
+		})
+		return callErr
+	})
+	if err != nil && !webapi.IsCode(err, shareNotFound) {
+		resp.Diagnostics.AddError("Failed to delete shared folder", err.Error())
+		return
+	}
+	resp.State.RemoveResource(ctx)
+}
+
+// ImportState implements resource.ResourceWithImportState.
+func (r *ShareResource) ImportState(
+	ctx context.Context,
+	req resource.ImportStateRequest,
+	resp *resource.ImportStateResponse,
+) {
+	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
+}
