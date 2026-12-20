@@ -49,6 +49,8 @@ func Resources() []func() resource.Resource {
 		NewStorageSpaceReclamationScheduleResource,
 		NewStorageDedupeScheduleResource,
 		NewResourceMonitorAlarmResource,
+		NewMediaIndexFoldersResource,
+		NewUniversalSearchFolderResource,
 	}
 }
 
