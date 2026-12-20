@@ -1,7 +1,14 @@
 services:
   dsm:
     container_name: dsm-test
-    image: vdsm/virtual-dsm:latest
+    # Needs a Linux host with KVM. Synology's EULA allows Virtual DSM only on
+    # Synology hardware, so run this on a Synology NAS, not a laptop or CI.
+    image: ghcr.io/vdsm/virtual-dsm:latest
+    devices:
+      - /dev/kvm
+      - /dev/net/tun
+    cap_add:
+      - NET_ADMIN
     environment:
       DISK_SIZE: "64G"
       RAM_SIZE: "2G"
