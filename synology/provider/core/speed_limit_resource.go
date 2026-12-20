@@ -219,7 +219,7 @@ Destroying the resource leaves the limit ` + "`disabled`" + ` with every rate 0 
 				"Download limit in KB/s of the second pair `scheduled` can choose.",
 			),
 			"schedule": schema.StringAttribute{
-				MarkdownDescription: "For `scheduled`: 168 digits, one per hour of the week starting on Sunday at midnight, as DSM's schedule editor stores them. `1` chooses the first pair of limits, `2` the second, `0` none. Defaults to DSM's own default, 168 times `1`.",
+				MarkdownDescription: "For `scheduled`: 168 digits from 0 to 2, one per hour of the week, as DSM's schedule editor stores them; each chooses the limits that apply in that hour (`1` the first pair, `2` the second). Defaults to DSM's own default, 168 times `1`.",
 				Optional:            true,
 				Computed:            true,
 				Default:             stringdefault.StaticString(defaultSpeedSchedule),

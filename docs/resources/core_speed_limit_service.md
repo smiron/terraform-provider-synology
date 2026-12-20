@@ -32,7 +32,7 @@ resource "synology_core_speed_limit_service" "ftp" {
 ### Optional
 
 - `policy` (String) `enabled` applies the limits at all times, `scheduled` by `schedule`, `disabled` never.
-- `schedule` (String) For `scheduled`: 168 digits, one per hour of the week starting on Sunday at midnight, as DSM's schedule editor stores them.
+- `schedule` (String) For `scheduled`: 168 digits from 0 to 2, one per hour of the week, as DSM's schedule editor stores them.
 
 ### Read-Only
 

@@ -18,10 +18,11 @@ Destroying the resource leaves the limit `disabled` with every rate 0 and DSM's 
 ## Example Usage
 
 ```terraform
-# Slow the family's FTP downloads to 1 MB/s on weekdays from 08:00 to 18:00.
+# Slow the family's FTP downloads to 1 MB/s during office hours.
 locals {
-  # One digit per hour of the week, from Sunday 00:00: 1 chooses the first
-  # pair of limits, 2 the second.
+  # One digit per hour of the week (taken here to start on Sunday at 00:00;
+  # check the result in DSM's schedule editor): 1 chooses the first pair of
+  # limits, 2 the second.
   office_hours = join("", [
     for day in range(7) : join("", [
       for hour in range(24) : (day >= 1 && day <= 5 && hour >= 8 && hour < 18) ? "2" : "1"
@@ -60,7 +61,7 @@ resource "synology_core_speed_limit_service" "ftp" {
 - `custom_download_kbps` (Number) Download limit in KB/s of the second pair `scheduled` can choose. 0, the default, is no limit; at most 999999999. A File Station limit is 0 or at least 10.
 - `custom_upload_kbps` (Number) Upload limit in KB/s of the second pair `scheduled` can choose. 0, the default, is no limit; at most 999999999. A File Station limit is 0 or at least 10.
 - `download_kbps` (Number) Download limit in KB/s for `enabled`, and the first pair of `scheduled`. 0, the default, is no limit; at most 999999999. A File Station limit is 0 or at least 10.
-- `schedule` (String) For `scheduled`: 168 digits, one per hour of the week starting on Sunday at midnight, as DSM's schedule editor stores them. `1` chooses the first pair of limits, `2` the second, `0` none. Defaults to DSM's own default, 168 times `1`.
+- `schedule` (String) For `scheduled`: 168 digits from 0 to 2, one per hour of the week, as DSM's schedule editor stores them; each chooses the limits that apply in that hour (`1` the first pair, `2` the second). Defaults to DSM's own default, 168 times `1`.
 - `upload_kbps` (Number) Upload limit in KB/s for `enabled`, and the first pair of `scheduled`. 0, the default, is no limit; at most 999999999. A File Station limit is 0 or at least 10.
 
 ### Read-Only

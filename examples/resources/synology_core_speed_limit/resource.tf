@@ -1,7 +1,8 @@
-# Slow the family's FTP downloads to 1 MB/s on weekdays from 08:00 to 18:00.
+# Slow the family's FTP downloads to 1 MB/s during office hours.
 locals {
-  # One digit per hour of the week, from Sunday 00:00: 1 chooses the first
-  # pair of limits, 2 the second.
+  # One digit per hour of the week (taken here to start on Sunday at 00:00;
+  # check the result in DSM's schedule editor): 1 chooses the first pair of
+  # limits, 2 the second.
   office_hours = join("", [
     for day in range(7) : join("", [
       for hour in range(24) : (day >= 1 && day <= 5 && hour >= 8 && hour < 18) ? "2" : "1"

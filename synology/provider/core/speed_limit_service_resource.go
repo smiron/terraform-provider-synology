@@ -81,7 +81,7 @@ One per service and NAS: the ID is the service. A setting left unset is not mana
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"schedule": schema.StringAttribute{
-				MarkdownDescription: "For `scheduled`: 168 digits, one per hour of the week starting on Sunday at midnight, as DSM's schedule editor stores them.",
+				MarkdownDescription: "For `scheduled`: 168 digits from 0 to 2, one per hour of the week, as DSM's schedule editor stores them.",
 				Optional:            true,
 				Computed:            true,
 				Validators: []validator.String{
