@@ -32,4 +32,5 @@ Creates and manages a Container Manager network.
 
 ### Read-Only
 
+- `containers` (Set of String) The containers attached to the network, by name. A change to the network recreates it and attaches them again.
 - `id` (String) Network identifier
