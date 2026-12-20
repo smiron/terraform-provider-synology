@@ -379,6 +379,11 @@ func (r *RsyncAccountResource) Read(
 		state.User = state.ID
 	}
 	a, found, err := r.find(ctx, name)
+	if err == nil && !found {
+		// DSM's lists can lag a write: look again before the account
+		// counts as gone.
+		a, found, err = r.find(ctx, name)
+	}
 	if err != nil {
 		resp.Diagnostics.AddError("Failed to read rsync accounts", err.Error())
 		return
@@ -452,7 +457,7 @@ func (r *RsyncAccountResource) Update(
 			return
 		}
 	}
-	a, found, err := r.find(ctx, name)
+	_, found, err := r.find(ctx, name)
 	if err != nil {
 		resp.Diagnostics.AddError("Failed to read rsync accounts", err.Error())
 		return
@@ -467,12 +472,11 @@ func (r *RsyncAccountResource) Update(
 		)
 		return
 	}
+	// The plan promised the description and uid state has; a change DSM
+	// made shows at the next refresh.
 	plan.ID = state.ID
-	plan.Description = types.StringValue(a.Description)
+	plan.Description = state.Description
 	plan.UID = state.UID
-	if userFound {
-		plan.UID = types.Int64Value(u.UID)
-	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
