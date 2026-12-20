@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/listvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
@@ -105,11 +106,7 @@ func (p *EventResource) Create(
 		return
 	}
 
-	_, err = p.client.EventGet(ctx, data.Name.ValueString())
-	if err != nil {
-		resp.Diagnostics.AddError("Failed to find event", err.Error())
-		return
-	}
+	p.readBack(ctx, eventReq, &resp.Diagnostics)
 
 	// Save data into Terraform state
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
@@ -130,6 +127,62 @@ func (p *EventResource) Create(
 			return
 		}
 	}
+}
+
+// readBack reads a triggered task back after a write until DSM shows what
+// was sent, and warns about anything DSM did not keep. State keeps the plan
+// either way: the next plan shows the difference.
+func (p *EventResource) readBack(ctx context.Context, sent core.EventRequest, diags *diag.Diagnostics) {
+	var differing []string
+	found := false
+	_, err := webapi.Settle(ctx, func(ctx context.Context) (bool, error) {
+		event, err := p.client.EventGet(ctx, sent.Name)
+		if err != nil {
+			return false, err
+		}
+		// DSM answers a name it does not have with an empty event.
+		found = event != nil && event.Name != ""
+		if !found {
+			return false, nil
+		}
+		differing = eventDiffering(sent, *event)
+		return len(differing) == 0, nil
+	})
+	switch {
+	case !found && err != nil:
+		diags.AddWarning(
+			"Triggered task written but not verified",
+			fmt.Sprintf("DSM accepted %q, but reading it back failed: %v", sent.Name, err),
+		)
+	case !found:
+		diags.AddWarning(
+			"DSM does not show the triggered task",
+			fmt.Sprintf("DSM accepted %q, but does not list it. The next plan will show what DSM has.", sent.Name),
+		)
+	case len(differing) > 0:
+		diags.AddWarning(
+			"DSM did not keep every value",
+			fmt.Sprintf(
+				"DSM accepted %q, but has a different value for: %s. The next plan will show the difference.",
+				sent.Name, strings.Join(differing, ", "),
+			),
+		)
+	}
+}
+
+// eventDiffering names what DSM has differently from what was sent.
+func eventDiffering(sent, have core.EventRequest) []string {
+	var out []string
+	if have.Operation != sent.Operation {
+		out = append(out, "script")
+	}
+	if have.Event != sent.Event {
+		out = append(out, "event")
+	}
+	if owner := eventOwner(have.Owner); owner != "" && owner != eventOwner(sent.Owner) {
+		out = append(out, "user")
+	}
+	return out
 }
 
 // Update implements resource.Resource.
@@ -176,6 +229,7 @@ func (p *EventResource) Update(
 		resp.Diagnostics.AddError("Event install failed", err.Error())
 		return
 	}
+	p.readBack(ctx, eventReq, &resp.Diagnostics)
 
 	if plan.Run.ValueBool() != state.Run.ValueBool() {
 		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("run"), plan.Run)...)

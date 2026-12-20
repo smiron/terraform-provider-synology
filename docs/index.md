@@ -173,6 +173,8 @@ The provider supports managing:
 
 A request is sent again, up to four times with a growing wait, only when DSM certainly did not carry it out: no connection could be opened, or DSM answered that it is busy (HTTP 429 or 503). A request that only reads is also sent again after a lost connection or another 5xx answer.
 
+After a write, the provider reads the object back until DSM shows the change, for up to 10 seconds (90 seconds for a package to start or stop), because DSM answers some writes before it has carried them out. A value DSM still does not show is reported as a warning, and the next plan shows the difference.
+
 A request that changes DSM is never sent again once DSM may have received it. If its reply is lost, DSM may have carried it out, and repeating it could do the same thing twice. The apply then fails with an error that says so: run `terraform plan` to see what DSM has now.
 
 ## Notes

@@ -104,6 +104,79 @@ func (p *TaskResource) detail(ctx context.Context, id int64) (taskDetail, bool, 
 	return d, true, nil
 }
 
+// readBack reads a task back after a write until DSM shows what was sent,
+// and warns about anything DSM did not keep. State keeps the plan either
+// way: the next plan shows the difference.
+func (p *TaskResource) readBack(ctx context.Context, id int64, sent core.TaskRequest, diags *diag.Diagnostics) {
+	if p.raw == nil {
+		// Only a resource built in a test, with no DSM behind it, has none.
+		return
+	}
+	var differing []string
+	found := false
+	_, err := webapi.Settle(ctx, func(ctx context.Context) (bool, error) {
+		d, ok, err := p.detail(ctx, id)
+		found = ok
+		if err != nil || !ok {
+			return false, err
+		}
+		differing = taskDiffering(sent, d)
+		return len(differing) == 0, nil
+	})
+	switch {
+	case !found && err != nil:
+		diags.AddWarning(
+			"Task written but not verified",
+			fmt.Sprintf("DSM accepted task %d, but reading it back failed: %v", id, err),
+		)
+	case !found:
+		diags.AddWarning(
+			"DSM does not show the task",
+			fmt.Sprintf("DSM accepted task %d, but does not list it. The next plan will show what DSM has.", id),
+		)
+	case len(differing) > 0:
+		diags.AddWarning(
+			"DSM did not keep every value",
+			fmt.Sprintf(
+				"DSM accepted task %d, but has a different value for: %s. The next plan will show the difference.",
+				id, strings.Join(differing, ", "),
+			),
+		)
+	}
+}
+
+// taskDiffering names what DSM has differently from what was sent.
+func taskDiffering(sent core.TaskRequest, d taskDetail) []string {
+	var out []string
+	if d.Name != sent.Name {
+		out = append(out, "name")
+	}
+	if d.Owner != sent.Owner {
+		out = append(out, "user")
+	}
+	if d.Enable != sent.Enable {
+		out = append(out, "enable")
+	}
+	if d.Schedule != nil && !sameSchedule(*d.Schedule, sent.Schedule) {
+		out = append(out, "schedule")
+	}
+	if e := d.Extra; e != nil {
+		if e.Script != nil && *e.Script != sent.Extra.Script {
+			out = append(out, "script")
+		}
+		if e.NotifyEnable != nil && *e.NotifyEnable != sent.Extra.NotifyEnable {
+			out = append(out, "notify_enable")
+		}
+		if e.NotifyIfError != nil && *e.NotifyIfError != sent.Extra.NotifyIfError {
+			out = append(out, "notify_if_error")
+		}
+		if e.NotifyMail != nil && *e.NotifyMail != sent.Extra.NotifyMail {
+			out = append(out, "notify_mail")
+		}
+	}
+	return out
+}
+
 // Create implements resource.Resource.
 func (p *TaskResource) Create(
 	ctx context.Context,
@@ -145,6 +218,9 @@ func (p *TaskResource) Create(
 	}
 
 	data.ID = types.Int64PointerValue(res.ID)
+	if res.ID != nil {
+		p.readBack(ctx, *res.ID, taskReq, &resp.Diagnostics)
+	}
 	// Left out of configuration, the schedule was planned as unknown and the
 	// task was given a single run today, which has no cron expression.
 	if data.Schedule.IsUnknown() {
@@ -234,6 +310,7 @@ func (p *TaskResource) Update(
 		resp.Diagnostics.AddError("Task install failed", err.Error())
 		return
 	}
+	p.readBack(ctx, state.ID.ValueInt64(), taskReq, &resp.Diagnostics)
 
 	// The response state starts out as the prior state, so anything not
 	// written here keeps its old value, and Terraform then fails the apply

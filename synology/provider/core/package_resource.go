@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -48,6 +49,56 @@ func NewPackageResource() resource.Resource {
 
 type PackageResource struct {
 	client core.Api
+}
+
+// packageSettleTime is how long a read-back waits for a package to start or
+// stop: DSM answers before the package is up. A variable, for tests.
+var packageSettleTime = 90 * time.Second
+
+// readBack reads a package back after an install, start or stop, until DSM
+// shows it installed and running, or stopped, as run asks. It warns about
+// what DSM does not show; state keeps the plan, and the next plan shows the
+// difference.
+func (p *PackageResource) readBack(ctx context.Context, name string, run bool, diags *diag.Diagnostics) {
+	installed := false
+	status := ""
+	_, err := webapi.SettleFor(ctx, packageSettleTime, func(ctx context.Context) (bool, error) {
+		pkg, err := p.client.PackageGet(ctx, name)
+		if _, missing := err.(api.NotFoundError); missing {
+			installed = false
+			return false, nil
+		}
+		if err != nil || pkg == nil {
+			return false, err
+		}
+		installed = true
+		status = pkg.Additional.Status
+		// A DSM that reports no status leaves nothing to compare.
+		return status == "" || strings.EqualFold(status, "running") == run, nil
+	})
+	want := "stopped"
+	if run {
+		want = "running"
+	}
+	switch {
+	case !installed && err != nil:
+		diags.AddWarning(
+			"Package installed but not verified",
+			fmt.Sprintf("DSM accepted package %q, but reading it back failed: %v", name, err),
+		)
+	case !installed:
+		diags.AddWarning(
+			"DSM does not show the package",
+			fmt.Sprintf("DSM accepted package %q, but does not list it as installed. The next plan will show "+
+				"what DSM has.", name),
+		)
+	case status != "" && strings.EqualFold(status, "running") != run:
+		diags.AddWarning(
+			"Package is not "+want,
+			fmt.Sprintf("DSM reports package %q as %q after %s; run says it should be %s. The next plan will "+
+				"show the difference.", name, status, packageSettleTime, want),
+		)
+	}
 }
 
 // Create implements resource.Resource.
@@ -115,6 +166,7 @@ func (p *PackageResource) Create(
 		resp.Diagnostics.AddError("Package install failed", err.Error())
 		return
 	}
+	p.readBack(ctx, data.Name.ValueString(), data.Run.ValueBool(), &resp.Diagnostics)
 
 	// Save data into Terraform state
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
@@ -182,6 +234,7 @@ func (p *PackageResource) Update(
 			)
 			return
 		}
+		p.readBack(ctx, name, plan.Run.ValueBool(), &resp.Diagnostics)
 	}
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)

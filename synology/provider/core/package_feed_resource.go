@@ -61,6 +61,26 @@ func (p *PackageFeedResource) Create(
 		resp.Diagnostics.AddError("Failed to create package feed", err.Error())
 		return
 	}
+	// Read back until DSM lists the feed with its URL.
+	listed, listErr := webapi.Settle(ctx, func(ctx context.Context) (bool, error) {
+		feeds, err := p.client.PackageFeedList(ctx)
+		if err != nil {
+			return false, err
+		}
+		for _, feed := range feeds.Items {
+			if feed.Name == feedName && feed.Feed == feedURL {
+				return true, nil
+			}
+		}
+		return false, nil
+	})
+	if !listed {
+		detail := fmt.Sprintf("DSM accepted package feed %q, but does not list it with URL %q.", feedName, feedURL)
+		if listErr != nil {
+			detail = fmt.Sprintf("DSM accepted package feed %q, but reading it back failed: %v", feedName, listErr)
+		}
+		resp.Diagnostics.AddWarning("Package feed not verified", detail+" The next plan will show what DSM has.")
+	}
 
 	// Save data into Terraform state
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
