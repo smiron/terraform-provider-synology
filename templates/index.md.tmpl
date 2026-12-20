@@ -13,7 +13,7 @@ description: |-
 The provider supports multiple authentication methods, prioritizing explicit configuration over environment variables:
 
 1. **Provider Configuration**: Set credentials directly in the provider block
-1. **Environment Variables**: Use `SYNOLOGY_HOST`, `SYNOLOGY_USER`, and `SYNOLOGY_PASSWORD`
+1. **Environment Variables**: Use `SYNOLOGY_HOST`, `SYNOLOGY_USER`, and `SYNOLOGY_PASSWORD` or `SYNOLOGY_PASSWORD_FILE`
 
 ### Basic Authentication
 
@@ -24,6 +24,20 @@ provider "synology" {
   password = "your-password"
 }
 ```
+
+### Password From a File
+
+To keep the password out of configuration and the environment, name a file that holds it. Line breaks at the end of the file are removed, and an empty file is refused. Make the file readable only by the account that runs Terraform.
+
+```hcl
+provider "synology" {
+  host          = "https://nas.example.com:5001"
+  user          = "admin"
+  password_file = pathexpand("~/.config/synology/password")
+}
+```
+
+Set only one of `password` and `password_file`, and only one of `SYNOLOGY_PASSWORD` and `SYNOLOGY_PASSWORD_FILE`. A value in the provider block wins over the environment.
 
 ### With Two-Factor Authentication (OTP)
 
@@ -40,7 +54,7 @@ provider "synology" {}
 # Script to set environment variables
 export SYNOLOGY_HOST="https://nas.example.com:5001"
 export SYNOLOGY_USER="admin"
-export SYNOLOGY_PASSWORD="your-password"
+export SYNOLOGY_PASSWORD="your-password" # or SYNOLOGY_PASSWORD_FILE="/path/to/password-file"
 export SYNOLOGY_OTP_SECRET="YOUR_BASE32_TOTP_SECRET" # (optional)
 export SYNOLOGY_TLS_SPKI_SHA256="0dUd2fH1ZsYnWZq9tiW6mfY4FpMldrlbbf6LHXwmbJQ=" # (optional, comma-separated)
 export SYNOLOGY_SESSION_CACHE="file" # (optional)

@@ -64,6 +64,7 @@ type SynologyProviderModel struct {
 	Host          types.String `tfsdk:"host"`
 	User          types.String `tfsdk:"user"`
 	Password      types.String `tfsdk:"password"`
+	PasswordFile  types.String `tfsdk:"password_file"`
 	OtpSecret     types.String `tfsdk:"otp_secret"`
 	SkipCertCheck types.Bool   `tfsdk:"skip_cert_check"`
 	CAFile        types.String `tfsdk:"ca_file"`
@@ -136,9 +137,18 @@ func (p *SynologyProvider) Schema(
 			},
 			"password": schema.StringAttribute{
 				MarkdownDescription: "Password to use when connecting to Synology station. Can be specified with the `SYNOLOGY_PASSWORD` " +
-					"environment variable.",
+					"environment variable. Conflicts with `password_file`.",
 				Optional:  true,
 				Sensitive: true,
+			},
+			"password_file": schema.StringAttribute{
+				MarkdownDescription: "Path of a file holding the password, so that it need not appear in configuration " +
+					"or the environment. Line breaks at the end of the file are removed; an empty file is refused. " +
+					"Can be specified with the `SYNOLOGY_PASSWORD_FILE` environment variable. Conflicts with `password`.",
+				Optional: true,
+				Validators: []validator.String{
+					stringvalidator.ConflictsWith(path.MatchRoot("password")),
+				},
 			},
 			"otp_secret": schema.StringAttribute{
 				MarkdownDescription: "OTP secret to use when connecting to Synology DSM. Can be specified with the `SYNOLOGY_OTP_SECRET` " +
@@ -214,7 +224,10 @@ func (p *SynologyProvider) Configure(
 	// Get configuration values with environment variable fallbacks
 	host := getStringWithEnvFallback(data.Host, SYNOLOGY_HOST_ENV_VAR)
 	user := getStringWithEnvFallback(data.User, SYNOLOGY_USER_ENV_VAR)
-	password := getStringWithEnvFallback(data.Password, SYNOLOGY_PASSWORD_ENV_VAR)
+	password, err := resolvePassword(data.Password, data.PasswordFile)
+	if err != nil {
+		resp.Diagnostics.AddError("Invalid provider configuration", err.Error())
+	}
 	otpSecret := getStringWithEnvFallback(data.OtpSecret, SYNOLOGY_OTP_SECRET_ENV_VAR)
 	skipCertificateCheck := getBoolWithEnvFallback(
 		data.SkipCertCheck,
@@ -230,9 +243,9 @@ func (p *SynologyProvider) Configure(
 	} else {
 		tlsOptions.pins = splitPins(os.Getenv(SYNOLOGY_TLS_SPKI_SHA256_ENV_VAR))
 	}
-	tlsConfig, err := tlsOptions.config()
-	if err != nil {
-		resp.Diagnostics.AddError("Invalid TLS configuration", err.Error())
+	tlsConfig, tlsErr := tlsOptions.config()
+	if tlsErr != nil {
+		resp.Diagnostics.AddError("Invalid TLS configuration", tlsErr.Error())
 	}
 
 	// Validate OTP secret only if it's provided
@@ -259,11 +272,12 @@ func (p *SynologyProvider) Configure(
 			"invalid provider configuration",
 			"user information is not provided"))
 	}
-	if password == "" {
+	if password == "" && err == nil {
 		resp.Diagnostics.Append(diag.NewAttributeErrorDiagnostic(
 			path.Root("password"),
 			"invalid provider configuration",
-			"password information is not provided"))
+			"password information is not provided: set password or password_file, or SYNOLOGY_PASSWORD or "+
+				"SYNOLOGY_PASSWORD_FILE"))
 	}
 
 	if resp.Diagnostics.HasError() {

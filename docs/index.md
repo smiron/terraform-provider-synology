@@ -13,7 +13,7 @@ The Synology provider enables Terraform to manage resources on Synology DiskStat
 The provider supports multiple authentication methods, prioritizing explicit configuration over environment variables:
 
 1. **Provider Configuration**: Set credentials directly in the provider block
-1. **Environment Variables**: Use `SYNOLOGY_HOST`, `SYNOLOGY_USER`, and `SYNOLOGY_PASSWORD`
+1. **Environment Variables**: Use `SYNOLOGY_HOST`, `SYNOLOGY_USER`, and `SYNOLOGY_PASSWORD` or `SYNOLOGY_PASSWORD_FILE`
 
 ### Basic Authentication
 
@@ -24,6 +24,20 @@ provider "synology" {
   password = "your-password"
 }
 ```
+
+### Password From a File
+
+To keep the password out of configuration and the environment, name a file that holds it. Line breaks at the end of the file are removed, and an empty file is refused. Make the file readable only by the account that runs Terraform.
+
+```hcl
+provider "synology" {
+  host          = "https://nas.example.com:5001"
+  user          = "admin"
+  password_file = pathexpand("~/.config/synology/password")
+}
+```
+
+Set only one of `password` and `password_file`, and only one of `SYNOLOGY_PASSWORD` and `SYNOLOGY_PASSWORD_FILE`. A value in the provider block wins over the environment.
 
 ### With Two-Factor Authentication (OTP)
 
@@ -40,7 +54,7 @@ provider "synology" {}
 # Script to set environment variables
 export SYNOLOGY_HOST="https://nas.example.com:5001"
 export SYNOLOGY_USER="admin"
-export SYNOLOGY_PASSWORD="your-password"
+export SYNOLOGY_PASSWORD="your-password" # or SYNOLOGY_PASSWORD_FILE="/path/to/password-file"
 export SYNOLOGY_OTP_SECRET="YOUR_BASE32_TOTP_SECRET" # (optional)
 export SYNOLOGY_TLS_SPKI_SHA256="0dUd2fH1ZsYnWZq9tiW6mfY4FpMldrlbbf6LHXwmbJQ=" # (optional, comma-separated)
 export SYNOLOGY_SESSION_CACHE="file" # (optional)
@@ -176,7 +190,8 @@ provider "synology" {
 - `ca_file` (String) Path of a PEM file whose certificates are trusted for DSM's certificate, in place of the system's roots: for example the certificate authority DSM created for its self-signed certificate. The certificate must still name the host in `host`. Can be specified with the `SYNOLOGY_CA_FILE` environment variable.
 - `host` (String) Remote Synology URL, e.g. `https://host:5001`. Can be specified with the `SYNOLOGY_HOST` environment variable.
 - `otp_secret` (String, Sensitive) OTP secret to use when connecting to Synology DSM. Can be specified with the `SYNOLOGY_OTP_SECRET` environment variable. Format: Valid RFC 4648 base32 TOTP secret: A-Z, 2-7, optional '=', spaces ignored.
-- `password` (String, Sensitive) Password to use when connecting to Synology station. Can be specified with the `SYNOLOGY_PASSWORD` environment variable.
+- `password` (String, Sensitive) Password to use when connecting to Synology station. Can be specified with the `SYNOLOGY_PASSWORD` environment variable. Conflicts with `password_file`.
+- `password_file` (String) Path of a file holding the password, so that it need not appear in configuration or the environment. Line breaks at the end of the file are removed; an empty file is refused. Can be specified with the `SYNOLOGY_PASSWORD_FILE` environment variable. Conflicts with `password`.
 - `session_cache` (Attributes) Session cache configuration. Supports caching Synology DSM sessions to reduce login frequency. (see [below for nested schema](#nestedatt--session_cache))
 - `skip_cert_check` (Boolean) Turn off every check of DSM's certificate. Defaults to `false`: the certificate must chain to the system's roots, or to `ca_file`, and name the host, or else match `tls_spki_sha256`. In version 0.7.0-beta.1 and earlier the default was `true`. Can be specified with the `SYNOLOGY_SKIP_CERT_CHECK` environment variable.
 - `tls_spki_sha256` (Set of String) Base64-encoded SHA-256 hashes of the public key (SubjectPublicKeyInfo) of DSM's certificate. DSM is accepted only when its certificate's public key matches one. Without `ca_file` a match replaces the chain and name checks, which suits DSM's self-signed certificate; with `ca_file` both apply. Before DSM's certificate is replaced, add the new hash next to the old one. Can be specified with the `SYNOLOGY_TLS_SPKI_SHA256` environment variable, as a comma-separated list.

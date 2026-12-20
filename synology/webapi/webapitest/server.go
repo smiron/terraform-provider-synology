@@ -45,8 +45,9 @@ type Server struct {
 	handlers map[string]Handler
 	versions map[string]int
 	// plain names the APIs listed as not taking JSON parameters.
-	plain map[string]bool
-	calls []Call
+	plain  map[string]bool
+	calls  []Call
+	logins []Call
 }
 
 // New starts a server that is closed when the test ends. It also clears the
@@ -57,7 +58,7 @@ type Server struct {
 func New(t testing.TB) *Server {
 	t.Helper()
 	for _, name := range []string{
-		"SYNOLOGY_HOST", "SYNOLOGY_USER", "SYNOLOGY_PASSWORD", "SYNOLOGY_OTP_SECRET",
+		"SYNOLOGY_HOST", "SYNOLOGY_USER", "SYNOLOGY_PASSWORD", "SYNOLOGY_PASSWORD_FILE", "SYNOLOGY_OTP_SECRET",
 		"SYNOLOGY_SKIP_CERT_CHECK", "SYNOLOGY_CA_FILE", "SYNOLOGY_TLS_SPKI_SHA256",
 		"SYNOLOGY_SESSION_CACHE", "SYNOLOGY_SESSION_CACHE_PATH",
 	} {
@@ -148,6 +149,14 @@ func (s *Server) Calls(api, method string) []Call {
 		}
 	}
 	return out
+}
+
+// Logins returns the sign-ins received, oldest first. Their parameters are
+// as sent: "account" and "passwd" among them.
+func (s *Server) Logins() []Call {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]Call(nil), s.logins...)
 }
 
 // Reset forgets the calls received so far.
@@ -275,6 +284,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 
 	switch key(c.API, c.Method) {
 	case "SYNO.API.Auth login":
+		s.mu.Lock()
+		s.logins = append(s.logins, c)
+		s.mu.Unlock()
 		writeData(w, map[string]any{
 			"sid": "test-sid", "synotoken": "test-token", "did": "test-did",
 		})
