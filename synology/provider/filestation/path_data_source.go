@@ -21,9 +21,8 @@ var (
 	_ datasource.DataSourceWithValidateConfig = &PathDataSource{}
 )
 
+// fileListAPI is declared in webapi.go.
 const (
-	fileListAPI = "SYNO.FileStation.List"
-
 	// pathNotFound is what getinfo answers for a path DSM does not have,
 	// for the whole call or for the path's entry. DSM answers it for every
 	// path under a shared folder that is missing or not mounted, too.

@@ -12,7 +12,6 @@ import (
 
 const (
 	firewallProfileAPI = "SYNO.Core.Security.Firewall.Profile"
-	firewallAdapterAPI = "SYNO.Core.Security.Firewall.Adapter"
 	firewallGeoipAPI   = "SYNO.Core.Security.Firewall.Geoip"
 )
 

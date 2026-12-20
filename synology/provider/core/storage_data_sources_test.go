@@ -15,11 +15,11 @@ const (
 	storageDiskAPI   = "SYNO.Core.Storage.Disk"
 )
 
-// fakeStorage answers the volume, pool and drive lists as DSM 7.4.1 does:
+// fakeStorageInfo answers the volume, pool and drive lists as DSM 7.4.1 does:
 // the volume list with {volumes, total, offset} and its sizes as decimal
 // strings, the pool and drive lists with {pools} and {disks} and no total.
 // A Virtual DSM answers both of those with an empty list.
-func fakeStorage(s *webapitest.Server, volumes, pools, disks []any) {
+func fakeStorageInfo(s *webapitest.Server, volumes, pools, disks []any) {
 	s.Handle(storageVolumeAPI, "list", func(webapitest.Call) (any, int) {
 		return map[string]any{"volumes": volumes, "total": len(volumes), "offset": 0}, 0
 	})
@@ -54,7 +54,7 @@ data "synology_core_storage_disks" "all" {}
 
 func TestStorageDataSources_VirtualDSM(t *testing.T) {
 	s := webapitest.New(t)
-	fakeStorage(s, []any{virtualVolume}, []any{}, []any{})
+	fakeStorageInfo(s, []any{virtualVolume}, []any{}, []any{})
 
 	r.UnitTest(t, r.TestCase{
 		ProtoV6ProviderFactories: acctest.UnitProviderFactories(),
@@ -132,7 +132,7 @@ func TestStorageDataSources_NAS(t *testing.T) {
 		"size_total_byte": "",
 		"fs_type":         "ext4",
 	}
-	fakeStorage(s,
+	fakeStorageInfo(s,
 		[]any{second, virtualVolume},
 		[]any{
 			map[string]any{
@@ -229,7 +229,7 @@ func TestStorageDataSources_NAS(t *testing.T) {
 
 func TestStorageDataSources_Refusals(t *testing.T) {
 	s := webapitest.New(t)
-	fakeStorage(s, []any{virtualVolume}, []any{}, []any{})
+	fakeStorageInfo(s, []any{virtualVolume}, []any{}, []any{})
 	// An answer without its list is not an empty list.
 	s.Handle(storageDiskAPI, "list", func(webapitest.Call) (any, int) {
 		return map[string]any{}, 0
