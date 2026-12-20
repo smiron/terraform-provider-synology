@@ -506,3 +506,62 @@ resource "synology_api_settings" "pkg" {
 		},
 	})
 }
+
+func TestApiSettings_NullMeansNotManaged(t *testing.T) {
+	s := webapitest.New(t)
+	store := s.Settings(terminalAPI, "get", "set", map[string]any{
+		"enable_ssh": false, "ssh_port": 2222, "banner": nil,
+	})
+	// An object variable with optional attributes: what is left unset is
+	// null, and must be neither sent nor enforced.
+	config := s.ProviderConfig() + fmt.Sprintf(`
+variable "terminal" {
+  type = object({
+    enable_ssh = bool
+    ssh_port   = optional(number)
+    banner     = optional(string)
+  })
+  default = { enable_ssh = true }
+}
+
+resource "synology_api_settings" "terminal" {
+  api      = %q
+  settings = var.terminal
+}
+`, terminalAPI)
+
+	r.UnitTest(t, r.TestCase{
+		ProtoV6ProviderFactories: acctest.UnitProviderFactories(),
+		Steps: []r.TestStep{
+			{
+				Config: config,
+				Check: func(*terraform.State) error {
+					calls := s.Calls(terminalAPI, "set")
+					if len(calls) != 1 {
+						return fmt.Errorf("have %d writes, want 1", len(calls))
+					}
+					if have := calls[0].Raw; len(have) != 1 || have["enable_ssh"] != "true" {
+						return fmt.Errorf(
+							"write parameters\nhave: %v\nwant: only enable_ssh=true",
+							have,
+						)
+					}
+					if have := fmt.Sprint(store.Get()["ssh_port"]); have != "2222" {
+						return fmt.Errorf("DSM ssh_port\nhave: %s\nwant: 2222, untouched", have)
+					}
+					return nil
+				},
+			},
+			{
+				// Someone changes the unmanaged port: not a change. And the
+				// typed null against DSM's JSON null does not keep writing.
+				PreConfig: func() { store.Set("ssh_port", 22) },
+				Config:    config,
+				ConfigPlanChecks: r.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: wantWrites(s, 1),
+			},
+		},
+	})
+}

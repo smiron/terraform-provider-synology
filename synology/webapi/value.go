@@ -90,6 +90,15 @@ func usable(v attr.Value) bool {
 	return v != nil && !v.IsNull() && !v.IsUnknown()
 }
 
+// isNull reports whether v is null, itself or inside a dynamic value.
+func isNull(v attr.Value) bool {
+	if v == nil {
+		return true
+	}
+	u := unwrap(v)
+	return u == nil || u.IsNull()
+}
+
 // Project converts v, decoded by Decode, into a Terraform value shaped like
 // the value the user wrote ("like"), so the two can be compared.
 //
@@ -100,6 +109,10 @@ func usable(v attr.Value) bool {
 // where the text allows it, since DSM returns some numbers and booleans as
 // strings. Where the shapes cannot be reconciled the value is converted as
 // FromJSON would, which then differs from "like" and shows as a change.
+//
+// A key whose value in "like" is null is one the user does not manage: an
+// object variable with optional attributes produces such keys. It stays null
+// whatever DSM has, and ToJSON does not send it.
 func Project(v any, like attr.Value) (attr.Value, error) {
 	like = unwrap(like)
 	if !usable(like) {
@@ -191,7 +204,8 @@ func Project(v any, like attr.Value) (attr.Value, error) {
 
 // projectKeys builds an object with the keys of like, taking each value from
 // m. A key DSM did not return becomes null, which differs from what the user
-// wrote and so shows as a change.
+// wrote and so shows as a change. A key that is null in like is not managed
+// and is returned as it is.
 func projectKeys(m map[string]any, like map[string]attr.Value) (attr.Value, error) {
 	attrs := make(map[string]attr.Value, len(like))
 	attrTypes := make(map[string]attr.Type, len(like))
@@ -200,9 +214,13 @@ func projectKeys(m map[string]any, like map[string]attr.Value) (attr.Value, erro
 			pv  attr.Value
 			err error
 		)
-		if raw, present := m[k]; present {
+		raw, present := m[k]
+		switch {
+		case isNull(lv):
+			pv = lv
+		case present:
 			pv, err = Project(raw, lv)
-		} else {
+		default:
 			pv = nullLike(lv)
 		}
 		if err != nil {
@@ -311,7 +329,9 @@ func mapOf(object attr.Value, elemType attr.Type) attr.Value {
 }
 
 // ToJSON converts a Terraform value into a Go value that encoding/json writes
-// as the matching JSON. An unknown value is an error: it cannot be sent.
+// as the matching JSON. An unknown value is an error: it cannot be sent. A
+// key of an object or map whose value is null is left out: null means the key
+// is not managed, and DSM would take a literal null for a value.
 func ToJSON(v attr.Value) (any, error) {
 	v = unwrap(v)
 	if v == nil || v.IsNull() {
@@ -363,6 +383,9 @@ func jsonNumber(f *big.Float) json.Number {
 func jsonMap(m map[string]attr.Value) (any, error) {
 	out := make(map[string]any, len(m))
 	for k, e := range m {
+		if isNull(e) {
+			continue
+		}
 		ev, err := ToJSON(e)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", k, err)

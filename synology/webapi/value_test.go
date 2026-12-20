@@ -307,3 +307,56 @@ func TestIsObject(t *testing.T) {
 		t.Error("a string: have true, want false")
 	}
 }
+
+func TestProject_NullMeansNotManaged(t *testing.T) {
+	answer := decode(t, `{"enable_ssh": true, "ssh_port": 2222, "proxy": null}`)
+	like := obj(t, map[string]attr.Value{
+		"enable_ssh": types.BoolValue(true),
+		// An optional attribute left unset in an object variable.
+		"ssh_port": types.NumberNull(),
+		// A typed null where DSM's own value is a JSON null.
+		"proxy": types.StringNull(),
+	})
+	have, err := webapi.Project(answer, like)
+	if err != nil {
+		t.Fatalf("Project: %v", err)
+	}
+	// What DSM has does not matter: the result equals what was written.
+	if !have.Equal(like) {
+		t.Errorf("value\nhave: %s\nwant: %s", have, like)
+	}
+}
+
+func TestToJSON_LeavesOutNullKeys(t *testing.T) {
+	in := obj(t, map[string]attr.Value{
+		"enable_ssh": types.BoolValue(true),
+		"ssh_port":   types.NumberNull(),
+		"nested": obj(t, map[string]attr.Value{
+			"a": types.StringNull(),
+			"b": types.DynamicNull(),
+			"c": num(1),
+		}),
+		// In a list a null keeps its place: it is a value there.
+		"list": tuple(t, types.StringValue("x"), types.StringNull()),
+	})
+	v, err := webapi.ToJSON(in)
+	if err != nil {
+		t.Fatalf("ToJSON: %v", err)
+	}
+	have, err := json.Marshal(v)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	const want = `{"enable_ssh":true,"list":["x",null],"nested":{"c":1}}`
+	if string(have) != want {
+		t.Errorf("JSON\nhave: %s\nwant: %s", have, want)
+	}
+
+	params, err := webapi.ToParams(in)
+	if err != nil {
+		t.Fatalf("ToParams: %v", err)
+	}
+	if _, sent := params["ssh_port"]; sent {
+		t.Errorf("a null setting became a parameter: %v", params)
+	}
+}

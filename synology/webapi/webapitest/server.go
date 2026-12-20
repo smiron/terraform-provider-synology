@@ -40,7 +40,9 @@ type Server struct {
 	mu       sync.Mutex
 	handlers map[string]Handler
 	versions map[string]int
-	calls    []Call
+	// plain names the APIs listed as not taking JSON parameters.
+	plain map[string]bool
+	calls []Call
 }
 
 // New starts a server that is closed when the test ends. It also clears the
@@ -60,6 +62,7 @@ func New(t testing.TB) *Server {
 	s := &Server{
 		handlers: map[string]Handler{},
 		versions: map[string]int{},
+		plain:    map[string]bool{},
 	}
 	s.Server = httptest.NewTLSServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.Close)
@@ -89,6 +92,17 @@ func (s *Server) Handle(api, method string, h Handler) {
 	if _, ok := s.versions[api]; !ok {
 		s.versions[api] = 1
 	}
+}
+
+// SetPlainFormat lists an API as one that takes its parameters as plain
+// strings, as DSM's older APIs do. Every other API is listed as taking JSON,
+// and the server then refuses a parameter that is not JSON with code 120:
+// stricter than DSM, which would guess, so that a string sent without its
+// quotes fails a test instead of passing by luck.
+func (s *Server) SetPlainFormat(api string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.plain[api] = true
 }
 
 // SetVersion sets the newest version the server lists for an API.
@@ -220,6 +234,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		Raw:    map[string]string{},
 	}
 	c.Version, _ = strconv.Atoi(r.Form.Get("version"))
+	s.mu.Lock()
+	plain := s.plain[c.API]
+	s.mu.Unlock()
+	builtIn := c.API == "SYNO.API.Auth" || c.API == "SYNO.API.Info"
+	notJSON := ""
 	for name, values := range r.Form {
 		switch name {
 		case "api", "method", "version", "_sid", "SynoToken":
@@ -227,6 +246,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		raw := values[len(values)-1]
 		c.Raw[name] = raw
+		if plain || builtIn {
+			c.Params[name] = raw
+			continue
+		}
 		dec := json.NewDecoder(strings.NewReader(raw))
 		dec.UseNumber()
 		var v any
@@ -234,6 +257,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			c.Params[name] = v
 		} else {
 			c.Params[name] = raw
+			notJSON = name
 		}
 	}
 
@@ -254,6 +278,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	_, apiKnown := s.versions[c.API]
 	s.mu.Unlock()
 
+	if notJSON != "" {
+		writeError(w, 120)
+		return
+	}
 	if !found {
 		if apiKnown {
 			writeError(w, 103)
@@ -275,12 +303,15 @@ func (s *Server) apiList() map[string]any {
 	defer s.mu.Unlock()
 	out := map[string]any{}
 	for name, version := range s.versions {
-		out[name] = map[string]any{
-			"path":          "entry.cgi",
-			"minVersion":    1,
-			"maxVersion":    version,
-			"requestFormat": "JSON",
+		entry := map[string]any{
+			"path":       "entry.cgi",
+			"minVersion": 1,
+			"maxVersion": version,
 		}
+		if !s.plain[name] {
+			entry["requestFormat"] = "JSON"
+		}
+		out[name] = entry
 	}
 	return out
 }

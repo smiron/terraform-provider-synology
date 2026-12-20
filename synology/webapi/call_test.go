@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	client "github.com/synology-community/go-synology"
 	"github.com/synology-community/go-synology/pkg/api"
@@ -167,25 +170,98 @@ func TestCallInto_DecodesTheAnswer(t *testing.T) {
 }
 
 func TestWrite_RunsOneAtATime(t *testing.T) {
-	running, worst := 0, 0
-	done := make(chan struct{})
+	// Each write stays inside for a while, so that writes that are not
+	// serialized overlap. An earlier version of this test did nothing
+	// between entering and leaving, and passed with the lock removed.
+	var running, worst atomic.Int32
+	var wg sync.WaitGroup
 	for range 8 {
+		wg.Add(1)
 		go func() {
+			defer wg.Done()
 			_ = webapi.Write(func() error {
-				running++
-				if running > worst {
-					worst = running
+				now := running.Add(1)
+				for {
+					seen := worst.Load()
+					if now <= seen || worst.CompareAndSwap(seen, now) {
+						break
+					}
 				}
-				running--
+				time.Sleep(5 * time.Millisecond)
+				running.Add(-1)
 				return nil
 			})
-			done <- struct{}{}
 		}()
 	}
-	for range 8 {
-		<-done
+	wg.Wait()
+	if have := worst.Load(); have != 1 {
+		t.Errorf("have %d writes at once, want 1", have)
 	}
-	if worst != 1 {
-		t.Errorf("have %d writes at once, want 1", worst)
+}
+
+func TestCall_PlainFormatSendsStringsAsTheyAre(t *testing.T) {
+	s := webapitest.New(t)
+	s.Handle("SYNO.Old", "get", func(webapitest.Call) (any, int) { return map[string]any{}, 0 })
+	s.SetPlainFormat("SYNO.Old")
+	c := newClient(t, s)
+
+	_, err := webapi.Call(context.Background(), c, "SYNO.Old", "get", 0, webapi.Params{
+		"name": "photo",
+		"port": 22,
+	})
+	if err != nil {
+		t.Fatalf("Call: %v", err)
+	}
+	calls := s.Calls("SYNO.Old", "get")
+	if len(calls) != 1 {
+		t.Fatalf("have %d calls, want 1", len(calls))
+	}
+	// An API that does not take JSON gets a string without quotes; other
+	// values are still written as JSON.
+	for name, want := range map[string]string{"name": "photo", "port": "22"} {
+		if have := calls[0].Raw[name]; have != want {
+			t.Errorf("parameter %s\nhave: %q\nwant: %q", name, have, want)
+		}
+	}
+}
+
+func TestCall_FindsAnAPIThatAppearsDuringTheRun(t *testing.T) {
+	s := webapitest.New(t)
+	s.Handle("SYNO.First", "get", func(webapitest.Call) (any, int) { return map[string]any{}, 0 })
+	c := newClient(t, s)
+	ctx := context.Background()
+
+	// The API list is read here.
+	if _, err := webapi.Call(ctx, c, "SYNO.First", "get", 0, nil); err != nil {
+		t.Fatalf("Call SYNO.First: %v", err)
+	}
+	// A package installed meanwhile brings an API of its own.
+	s.Handle("SYNO.Package.New", "get", func(webapitest.Call) (any, int) {
+		return map[string]any{"enabled": true}, 0
+	})
+	if _, err := webapi.Call(ctx, c, "SYNO.Package.New", "get", 0, nil); err != nil {
+		t.Errorf("Call SYNO.Package.New after it appeared: %v", err)
+	}
+	// And an API that is really missing is still reported as missing.
+	_, err := webapi.Call(ctx, c, "SYNO.Never", "get", 0, nil)
+	if code, _ := webapi.ErrorCode(err); code != 102 {
+		t.Errorf("missing API: have %v, want DSM error 102", err)
+	}
+}
+
+func TestCall_StrictStandIn(t *testing.T) {
+	// The stand-in refuses a parameter that is not JSON for an API that
+	// takes JSON, so that a string sent without quotes fails a test.
+	s := webapitest.New(t)
+	s.Handle("SYNO.Test", "set", func(webapitest.Call) (any, int) { return nil, 0 })
+	c := newClient(t, s)
+	type raw struct {
+		Name string `url:"name"`
+	}
+	_, err := api.Post[json.RawMessage](c, context.Background(), &raw{Name: "photo"}, api.Method{
+		API: "SYNO.Test", Version: 1, Method: "set", ErrorSummaries: api.GlobalErrors,
+	})
+	if err == nil {
+		t.Fatal("have no error for an unquoted string, want one")
 	}
 }

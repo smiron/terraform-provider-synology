@@ -176,14 +176,14 @@ type Info struct {
 	JSONFormat bool
 }
 
-// infoCache holds each client's API list. A DSM lists the same APIs for the
-// life of a Terraform run, and the list is about 90 KB, so it is read once.
+// infoCache holds each client's API list. The list is about 90 KB and rarely
+// changes within a Terraform run, so it is read once and read again only when
+// an API is not in it.
 var infoCache sync.Map // api.Api -> *clientInfo
 
 type clientInfo struct {
-	once sync.Once
+	mu   sync.Mutex
 	apis map[string]Info
-	err  error
 }
 
 // Lookup returns what the DSM behind client reports about apiName.
@@ -193,14 +193,22 @@ func Lookup(ctx context.Context, client api.Api, apiName string) (Info, error) {
 	if !ok {
 		return Info{}, fmt.Errorf("internal error: unexpected API info cache entry %T", entry)
 	}
-	ci.once.Do(func() {
-		ci.apis, ci.err = loadInfo(ctx, client)
-	})
-	if ci.err != nil {
-		// Let the next call try again: the failure may have been transient.
-		infoCache.CompareAndDelete(client, entry)
-		return Info{}, ci.err
+	ci.mu.Lock()
+	defer ci.mu.Unlock()
+
+	if ci.apis != nil {
+		if info, found := ci.apis[apiName]; found {
+			return info, nil
+		}
 	}
+	// Not listed, or nothing read yet. An API can appear during a run: a
+	// package installed by an earlier resource brings its own. So a miss
+	// is checked against a fresh list before it is reported.
+	apis, err := loadInfo(ctx, client)
+	if err != nil {
+		return Info{}, err
+	}
+	ci.apis = apis
 	info, found := ci.apis[apiName]
 	if !found {
 		return Info{}, &Error{
