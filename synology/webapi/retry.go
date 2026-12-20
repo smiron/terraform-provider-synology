@@ -9,6 +9,8 @@ import (
 	"net"
 	"net/http"
 	"strings"
+
+	"github.com/synology-community/terraform-provider-synology/synology/writeguard"
 )
 
 // repeatableKey marks a context whose requests are safe to send twice.
@@ -44,7 +46,12 @@ func RetryPolicy(ctx context.Context, resp *http.Response, err error) (bool, err
 		return false, ctx.Err()
 	}
 	if err != nil {
+		var refusal *writeguard.Refusal
 		switch {
+		case errors.As(err, &refusal):
+			// The acceptance tests' write guard kept the request back:
+			// DSM never saw it, and it would be refused again.
+			return false, refusal
 		case isCertificateError(err):
 			return false, err
 		case neverSent(err):

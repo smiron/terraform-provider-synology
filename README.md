@@ -130,6 +130,11 @@ SYNOLOGY_TLS_SPKI_SHA256=<base64 SHA-256 of its public key>
 
 `SYNOLOGY_ACC_EXTERNAL=1` is what makes the tests use `SYNOLOGY_*` as given. Without it they never aim at the host in `SYNOLOGY_*`, so a CI job with secrets for a real NAS can't reach it by accident. The tests create and delete real objects, so point them at a DSM you use only for testing, never your main one.
 
+`SYNOLOGY_ACC_EXTERNAL=1` also turns on the provider's write guard. The provider then refuses to send DSM any write that does not name only objects whose names start with `tfacc-` (`SYNOLOGY_ACC_WRITE_PREFIX` names another prefix): a user, a group, a shared folder and the paths inside it, an object whose id it saw listed under such a name. A write it cannot tie to such an object is refused. These variables change what it lets through:
+
+- `SYNOLOGY_ACC_WRITE_SETTINGS=1` lets writes to settings through too, such as the SMB page or a schedule, which name no object. Without it, those tests fail.
+- `SYNOLOGY_ACC_WRITE_ALLOW=busybox,ContainerManager` lists names that pass as if they had the prefix, for objects a test cannot name, such as an image to pull or a package.
+
 *The `docker-compose.yaml` virtual DSM.* Without `SYNOLOGY_ACC_EXTERNAL`, `TestMain` starts [`ghcr.io/vdsm/virtual-dsm`](https://github.com/vdsm/virtual-dsm) through [testcontainers-go](https://testcontainers.com/). That container needs `/dev/kvm`, which only a Linux Docker host with KVM has: Docker Desktop on macOS and Windows has none. Under the EULA that host must also be a Synology NAS. When compose can't start the container, the acceptance tests skip, and the unit tests run as usual.
 
 ```bash

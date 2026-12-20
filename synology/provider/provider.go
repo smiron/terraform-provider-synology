@@ -36,6 +36,7 @@ import (
 	"github.com/synology-community/terraform-provider-synology/synology/providerdata"
 	"github.com/synology-community/terraform-provider-synology/synology/resourcewrap"
 	"github.com/synology-community/terraform-provider-synology/synology/webapi"
+	"github.com/synology-community/terraform-provider-synology/synology/writeguard"
 )
 
 const (
@@ -450,6 +451,10 @@ func (p *SynologyProvider) Configure(
 		return
 	}
 	transport.TLSClientConfig = tlsConfig
+	// Acceptance tests keep to the objects they make: see writeguard.
+	if guard := writeguard.FromEnv(); guard != nil {
+		cli.Client().HTTPClient.Transport = guard.Transport(transport)
+	}
 
 	// Signing in, and checking that a cached session is still valid, are
 	// safe to repeat.

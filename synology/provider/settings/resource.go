@@ -28,7 +28,16 @@ import (
 	"github.com/synology-community/terraform-provider-synology/synology/providerdata"
 	"github.com/synology-community/terraform-provider-synology/synology/util"
 	"github.com/synology-community/terraform-provider-synology/synology/webapi"
+	"github.com/synology-community/terraform-provider-synology/synology/writeguard"
 )
+
+// Settings pages name no object: the acceptance tests' write guard lets
+// their writes through only when settings writes are allowed.
+func init() {
+	for _, p := range pages {
+		writeguard.RegisterSettings(p.api)
+	}
+}
 
 // page is one page of DSM's settings and the API behind it.
 type page struct {
