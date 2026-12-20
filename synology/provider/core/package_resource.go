@@ -51,6 +51,20 @@ type PackageResource struct {
 	client core.Api
 }
 
+// installed reports whether DSM lists a package as installed.
+func (p *PackageResource) installed(ctx context.Context, name string) (bool, error) {
+	list, err := p.client.PackageList(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, pkg := range list.Packages {
+		if pkg.ID == name {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // packageSettleTime is how long a read-back waits for a package to start or
 // stop: DSM answers before the package is up. A variable, for tests.
 var packageSettleTime = 90 * time.Second
@@ -255,7 +269,23 @@ func (p *PackageResource) Read(
 	name := data.Name.ValueString()
 	pkg, err := p.client.PackageGet(ctx, name)
 	if err != nil {
-		resp.State.RemoveResource(ctx)
+		// Which error DSM gives for a package that is not installed is not
+		// pinned down, and a failed read is not a missing package: dropping
+		// it from state would make the next plan install it again. So the
+		// list of installed packages decides.
+		installed, listErr := p.installed(ctx, name)
+		switch {
+		case listErr != nil:
+			resp.Diagnostics.AddError("Failed to read package", fmt.Sprintf("%v; listing packages: %v", err, listErr))
+		case !installed:
+			resp.State.RemoveResource(ctx)
+		default:
+			resp.Diagnostics.AddError("Failed to read package", err.Error())
+		}
+		return
+	}
+	if pkg == nil {
+		resp.Diagnostics.AddError("Failed to read package", fmt.Sprintf("DSM gave no answer for package %q.", name))
 		return
 	}
 
@@ -277,7 +307,7 @@ func (p *PackageResource) Read(
 	// empty case meant a Package Center auto-update left state asserting the old
 	// version forever, and `tofu plan` stayed clean while the NAS had moved on.
 	var version string
-	if pkg != nil && pkg.Version != "" {
+	if pkg.Version != "" {
 		version = pkg.Version
 	} else if pkgInfo.Version != "" {
 		version = pkgInfo.Version
@@ -315,7 +345,9 @@ func (p *PackageResource) Delete(
 	}
 
 	packageName := data.Name.ValueString()
-	if data.DeletionProtection.ValueBool() {
+	// Null is state from before the attribute existed, destroyed without a
+	// refresh: it counts as protected, which is the default.
+	if data.DeletionProtection.IsNull() || data.DeletionProtection.ValueBool() {
 		resp.Diagnostics.AddError(
 			"Package is protected from deletion",
 			fmt.Sprintf(

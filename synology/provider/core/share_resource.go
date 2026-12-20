@@ -632,7 +632,9 @@ func (r *ShareResource) Delete(
 	}
 
 	name := state.ID.ValueString()
-	if !state.DeletionProtection.IsNull() && state.DeletionProtection.ValueBool() {
+	// Null is state from before the attribute existed, destroyed without a
+	// refresh: it counts as protected, which is the default.
+	if state.DeletionProtection.IsNull() || state.DeletionProtection.ValueBool() {
 		resp.Diagnostics.AddError(
 			"Shared folder is protected from deletion",
 			fmt.Sprintf(

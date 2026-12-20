@@ -19,8 +19,8 @@ Import it by its ID or its name. DSM does not say where an image came from, so t
 
 ### Required
 
-- `image_type` (String) The image type. (disk/vdsm/iso)
-- `name` (String) Name of the image to upload to the Synology DSM.
+- `image_type` (String) The image type. (disk/vdsm/iso) Changing it replaces the image.
+- `name` (String) Name of the image to upload to the Synology DSM. Changing it replaces the image.
 
 ### Optional
 

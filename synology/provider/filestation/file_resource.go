@@ -345,8 +345,9 @@ func (f *FileResource) Schema(
 		MarkdownDescription: "A file in File Station.\n\n" +
 			"Import it by its path, such as `/docker/app/config.yml`. A refresh after the import reads the " +
 			"content of a text file up to 1 MiB back into `content`, so that configuration with the same content " +
-			"plans no change. A larger or binary file has no content in state: its first plan records the " +
-			"`content` or `url` configuration gives, and uploads it again in place.",
+			"plans no change; other content, or a `url`, replaces the file. A larger or binary file has no content " +
+			"in state: its first plan records the `content` or `url` configuration gives, and uploads it again in " +
+			"place.",
 
 		Attributes: map[string]schema.Attribute{
 			"path": schema.StringAttribute{

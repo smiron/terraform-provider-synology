@@ -12,7 +12,16 @@ import (
 )
 
 // The refusal must come before any call to DSM: the resource has no client.
+// State from before deletion_protection existed, destroyed without a
+// refresh, has none, and counts as protected.
 func TestFolder_IsProtectedFromDeletion(t *testing.T) {
+	for _, protection := range []types.Bool{types.BoolValue(true), types.BoolNull()} {
+		folderDeleteRefused(t, protection)
+	}
+}
+
+func folderDeleteRefused(t *testing.T, protection types.Bool) {
+	t.Helper()
 	ctx := context.Background()
 	res := filestation.NewFolderResource()
 	schemaResp := &fwresource.SchemaResponse{}
@@ -22,7 +31,7 @@ func TestFolder_IsProtectedFromDeletion(t *testing.T) {
 		Path:               types.StringValue("/docker/app"),
 		CreateParents:      types.BoolValue(true),
 		RealPath:           types.StringValue("/volume1/docker/app"),
-		DeletionProtection: types.BoolValue(true),
+		DeletionProtection: protection,
 		ForceDestroy:       types.BoolValue(false),
 	}); diags.HasError() {
 		t.Fatalf("building state: %v", diags)

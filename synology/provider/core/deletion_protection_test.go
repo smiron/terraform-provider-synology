@@ -196,3 +196,13 @@ func TestPackage_IsProtectedFromDeletion(t *testing.T) {
 		DeletionProtection: types.BoolValue(true),
 	})
 }
+
+// State from before deletion_protection existed, destroyed without a
+// refresh, has none: it counts as protected.
+func TestPackage_StateWithoutProtectionIsProtected(t *testing.T) {
+	deleteRefused(t, core.NewPackageResource(), core.PackageResourceModel{
+		Name:               types.StringValue("TextEditor"),
+		Wizard:             types.MapNull(types.StringType),
+		DeletionProtection: types.BoolNull(),
+	})
+}

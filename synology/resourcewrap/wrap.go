@@ -23,6 +23,8 @@ func Wrap(factory func() resource.Resource) func() resource.Resource {
 			return &boundWithImportID{boundImportable: boundImportable{b}, ids: ids}
 		case importable:
 			return &boundImportable{b}
+		case identity:
+			return &boundIdentityOnly{b}
 		}
 		return b
 	}

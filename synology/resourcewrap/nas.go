@@ -214,3 +214,15 @@ func (b *boundWithIdentity) IdentitySchema(
 ) {
 	b.inner.(resource.ResourceWithIdentity).IdentitySchema(ctx, req, resp)
 }
+
+// boundIdentityOnly is a bound resource with a resource identity that
+// cannot be imported.
+type boundIdentityOnly struct{ *bound }
+
+var _ resource.ResourceWithIdentity = &boundIdentityOnly{}
+
+func (b *boundIdentityOnly) IdentitySchema(
+	ctx context.Context, req resource.IdentitySchemaRequest, resp *resource.IdentitySchemaResponse,
+) {
+	b.inner.(resource.ResourceWithIdentity).IdentitySchema(ctx, req, resp)
+}

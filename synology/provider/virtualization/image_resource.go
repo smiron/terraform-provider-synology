@@ -77,8 +77,11 @@ func (f *ImageResource) Schema(
 				Computed:            true,
 			},
 			"name": schema.StringAttribute{
-				MarkdownDescription: "Name of the image to upload to the Synology DSM.",
+				MarkdownDescription: "Name of the image to upload to the Synology DSM. Changing it replaces the image.",
 				Required:            true,
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.RequiresReplace(),
+				},
 			},
 			"path": schema.StringAttribute{
 				MarkdownDescription: "The file on the DiskStation. Note: the path should begin with a shared folder. Use this to create an image from an existing file on the NAS.",
@@ -119,8 +122,11 @@ func (f *ImageResource) Schema(
 				},
 			},
 			"image_type": schema.StringAttribute{
-				MarkdownDescription: "The image type. (disk/vdsm/iso)",
+				MarkdownDescription: "The image type. (disk/vdsm/iso) Changing it replaces the image.",
 				Required:            true,
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.RequiresReplace(),
+				},
 			},
 			"auto_clean": schema.BoolAttribute{
 				MarkdownDescription: "Determine whether to automatically clean task info when the task finishes. It will be automatically cleaned in a minute after task finishes.",
@@ -511,9 +517,10 @@ func (f *ImageResource) Update(
 		return
 	}
 
-	// What DSM holds replaces the image, so what changes in place lives
-	// only in state: auto_clean, storage_name once storage_id is known, and
-	// the source an imported image records for the first time. The update
+	// What DSM holds (name, type, source) replaces the image, so what
+	// changes in place lives only in state: auto_clean, storage_name once
+	// storage_id is known, and the source an imported image records for the
+	// first time. The update
 	// response starts out empty: without this, every such change failed.
 	plan.ID = state.ID
 	if plan.UsedSize.IsUnknown() {

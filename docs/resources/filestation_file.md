@@ -3,14 +3,14 @@ page_title: "Filestation: synology_filestation_file"
 subcategory: "Filestation"
 description: |-
   A file in File Station.
-  Import it by its path, such as /docker/app/config.yml. A refresh after the import reads the content of a text file up to 1 MiB back into content, so that configuration with the same content plans no change. A larger or binary file has no content in state: its first plan records the content or url configuration gives, and uploads it again in place.
+  Import it by its path, such as /docker/app/config.yml. A refresh after the import reads the content of a text file up to 1 MiB back into content, so that configuration with the same content plans no change; other content, or a url, replaces the file. A larger or binary file has no content in state: its first plan records the content or url configuration gives, and uploads it again in place.
 ---
 
 # Filestation: File (Resource)
 
 A file in File Station.
 
-Import it by its path, such as `/docker/app/config.yml`. A refresh after the import reads the content of a text file up to 1 MiB back into `content`, so that configuration with the same content plans no change. A larger or binary file has no content in state: its first plan records the `content` or `url` configuration gives, and uploads it again in place.
+Import it by its path, such as `/docker/app/config.yml`. A refresh after the import reads the content of a text file up to 1 MiB back into `content`, so that configuration with the same content plans no change; other content, or a `url`, replaces the file. A larger or binary file has no content in state: its first plan records the `content` or `url` configuration gives, and uploads it again in place.
 
 
 

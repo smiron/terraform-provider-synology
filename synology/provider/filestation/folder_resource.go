@@ -131,7 +131,9 @@ func (f *FolderResource) Delete(
 		return
 	}
 	path := data.Path.ValueString()
-	if data.DeletionProtection.ValueBool() {
+	// Null is state from before the attribute existed, destroyed without a
+	// refresh: it counts as protected, which is the default.
+	if data.DeletionProtection.IsNull() || data.DeletionProtection.ValueBool() {
 		resp.Diagnostics.AddError(
 			"Folder is protected from deletion",
 			fmt.Sprintf(
