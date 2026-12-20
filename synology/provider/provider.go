@@ -107,6 +107,20 @@ func getBoolWithEnvFallback(attr types.Bool, envVar string, defaultValue bool) b
 	return defaultValue
 }
 
+// portOf is the TCP port the provider connects to for host. The client
+// always uses HTTPS, so a host without a port means 443.
+func portOf(host string) int {
+	u, err := url.Parse(host)
+	if err != nil {
+		return 0
+	}
+	if p := u.Port(); p != "" {
+		n, _ := strconv.Atoi(p)
+		return n
+	}
+	return 443
+}
+
 // strictBool returns a bool argument, or else its environment variable,
 // refusing a value that is not a boolean: an opt-in that is mistyped must not
 // quietly mean "no", nor "yes".
@@ -281,7 +295,7 @@ func (p *SynologyProvider) Configure(
 	} else {
 		tlsOptions.pins = splitPins(os.Getenv(SYNOLOGY_TLS_SPKI_SHA256_ENV_VAR))
 	}
-	options := providerdata.Options{User: user}
+	options := providerdata.Options{User: user, Port: portOf(host)}
 	var optErr error
 	if options.AllowScriptTasks, optErr = strictBool(data.AllowScriptTasks, SYNOLOGY_ALLOW_SCRIPT_TASKS); optErr != nil {
 		resp.Diagnostics.AddAttributeError(path.Root("allow_script_tasks"), "Invalid provider configuration", optErr.Error())

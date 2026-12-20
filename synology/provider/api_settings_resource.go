@@ -22,6 +22,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
 	"github.com/synology-community/go-synology"
+	"github.com/synology-community/terraform-provider-synology/synology/lockout"
+	"github.com/synology-community/terraform-provider-synology/synology/providerdata"
 	"github.com/synology-community/terraform-provider-synology/synology/webapi"
 )
 
@@ -64,7 +66,8 @@ func NewApiSettingsResource() resource.Resource {
 }
 
 type ApiSettingsResource struct {
-	client synology.Api
+	client  synology.Api
+	options providerdata.Options
 }
 
 // Metadata implements resource.Resource.
@@ -193,6 +196,7 @@ func (r *ApiSettingsResource) Configure(
 	}
 
 	r.client = client
+	r.options = providerdata.OptionsOf(req.ProviderData)
 }
 
 // parameterAttributes are the attributes whose value must be an object with
@@ -416,6 +420,10 @@ func (r *ApiSettingsResource) apply(
 	params, err := mergeParams(m.Parameters, m.WriteParameters, m.Settings, writeOnly)
 	if err != nil {
 		diags.AddError("Failed to prepare settings", fmt.Sprintf("%s: %v", apiName, err))
+		return diags
+	}
+	if err := lockout.Settings(r.options, apiName, current, params); err != nil {
+		diags.AddError("Refused: the change would lock the provider out", err.Error())
 		return diags
 	}
 	err = webapi.Write(func() error {

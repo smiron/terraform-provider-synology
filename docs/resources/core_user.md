@@ -6,6 +6,7 @@ description: |-
   An argument that is left out is not managed: the user keeps the value it has. That includes groups: leave it out to manage membership elsewhere.
   The password is write-only: it is sent to DSM and never stored in state, so it needs Terraform 1.11 or later. It is required to create a user and is not needed to import one.
   The resource refuses to be destroyed while deletion_protection is true, which is the default. Destroying a user deletes the account, and with it the user's home folder when the user home service is on. Set it to false and apply before destroying. To stop managing a user without deleting it, use terraform state rm or a removed block.
+  The account the provider signs in with is never deleted, renamed, disabled, given an expiry date or a new password, or removed from administrators: the provider could not sign in or manage DSM afterwards.
 ---
 
 # Core: User (Resource)
@@ -17,6 +18,8 @@ An argument that is left out is not managed: the user keeps the value it has. Th
 The password is write-only: it is sent to DSM and never stored in state, so it needs Terraform 1.11 or later. It is required to create a user and is not needed to import one.
 
 **The resource refuses to be destroyed while `deletion_protection` is `true`, which is the default.** Destroying a user deletes the account, and with it the user's home folder when the user home service is on. Set it to `false` and apply before destroying. To stop managing a user without deleting it, use `terraform state rm` or a `removed` block.
+
+The account the provider signs in with is never deleted, renamed, disabled, given an expiry date or a new password, or removed from `administrators`: the provider could not sign in or manage DSM afterwards.
 
 ## Example Usage
 

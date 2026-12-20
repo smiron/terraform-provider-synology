@@ -789,9 +789,11 @@ var pages = []page{
 
 	// --- Login Portal --------------------------------------------------------
 	{
-		name:    "login_portal",
-		where:   "Control Panel > Login Portal > DSM",
-		about:   "DSM's own web server. A change of port moves DSM: point the provider's `host` at the new port.",
+		name:  "login_portal",
+		where: "Control Panel > Login Portal > DSM",
+		about: "DSM's own web server. The provider refuses to change `https_port` when it is the port the " +
+			"provider connects to, which would cut it off in the middle of the apply: change that port in DSM, " +
+			"then point the provider's `host` at the new port.",
 		api:     "SYNO.Core.Web.DSM",
 		version: 2,
 		fields: []field{

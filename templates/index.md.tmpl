@@ -118,6 +118,13 @@ That command reads whatever the network delivers, so check the result against th
 
 `skip_cert_check = true` turns every check off. Anyone who can intercept the connection can then read the password and change DSM, so use it only on a network you trust completely, or in tests.
 
+## Keeping the Provider's Own Access
+
+The provider refuses changes that would cut it off from DSM in the middle of an apply, or at the next sign-in:
+
+- To the account it signs in with (`synology_core_user`): deleting it, renaming it, changing its password, disabling it or giving it an expiry date, and removing it from `administrators`. Make such a change in DSM, or sign the provider in with another administrator account.
+- To DSM's HTTPS port (`synology_settings_login_portal`, or `synology_api_settings` with `SYNO.Core.Web.DSM`), when it is the port the provider connects to. Change the port in DSM, then point `host` at it. When the provider reaches DSM on another port, such as through a reverse proxy, the change is allowed.
+
 ## Task Scheduler
 
 A Task Scheduler task runs its script with every right of its owner, and a task owned by `root` runs with full control of DSM. So the provider writes tasks (`synology_core_task`, `synology_core_event`) only with an opt-in in the provider block:

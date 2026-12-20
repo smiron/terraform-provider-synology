@@ -22,6 +22,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/synology-community/go-synology"
+	"github.com/synology-community/terraform-provider-synology/synology/providerdata"
 	"github.com/synology-community/terraform-provider-synology/synology/webapi"
 )
 
@@ -104,6 +105,10 @@ func NewUserResource() resource.Resource {
 
 type UserResource struct {
 	client synology.Api
+	// options are the provider's settings; configured says whether they
+	// have been read, which ModifyPlan needs to know.
+	options    providerdata.Options
+	configured bool
 }
 
 // Metadata implements resource.Resource.
@@ -129,6 +134,8 @@ An argument that is left out is not managed: the user keeps the value it has. Th
 The password is write-only: it is sent to DSM and never stored in state, so it needs Terraform 1.11 or later. It is required to create a user and is not needed to import one.
 
 **The resource refuses to be destroyed while ` + "`deletion_protection`" + ` is ` + "`true`" + `, which is the default.** Destroying a user deletes the account, and with it the user's home folder when the user home service is on. Set it to ` + "`false`" + ` and apply before destroying. To stop managing a user without deleting it, use ` + "`terraform state rm`" + ` or a ` + "`removed`" + ` block.
+
+The account the provider signs in with is never deleted, renamed, disabled, given an expiry date or a new password, or removed from ` + "`administrators`" + `: the provider could not sign in or manage DSM afterwards.
 `,
 
 		Attributes: map[string]schema.Attribute{
@@ -247,6 +254,8 @@ func (r *UserResource) Configure(
 	resp *resource.ConfigureResponse,
 ) {
 	r.client = configureClient(req.ProviderData, &resp.Diagnostics)
+	r.options = providerdata.OptionsOf(req.ProviderData)
+	r.configured = r.client != nil
 }
 
 // ModifyPlan implements resource.ResourceWithModifyPlan. The id is the name,
@@ -257,6 +266,28 @@ func (r *UserResource) ModifyPlan(
 	req resource.ModifyPlanRequest,
 	resp *resource.ModifyPlanResponse,
 ) {
+	// A change that would lock the provider out of its own account is
+	// refused here, and again in Update and Delete.
+	if r.configured && !req.State.Raw.IsNull() {
+		var state, config UserResourceModel
+		resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+		var plan *UserResourceModel
+		sendPassword := false
+		if !req.Plan.Raw.IsNull() {
+			plan = &UserResourceModel{}
+			resp.Diagnostics.Append(req.Plan.Get(ctx, plan)...)
+			resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
+			sendPassword = !config.PasswordWO.IsNull() && !plan.PasswordWOVersion.Equal(state.PasswordWOVersion)
+		}
+		if resp.Diagnostics.HasError() {
+			return
+		}
+		refuseOwnAccountChanges(&resp.Diagnostics, state.Name.ValueString(),
+			ownAccountChanges(ctx, r.options, state, plan, sendPassword))
+		if resp.Diagnostics.HasError() {
+			return
+		}
+	}
 	if req.Plan.Raw.IsNull() {
 		return
 	}
@@ -771,6 +802,11 @@ func (r *UserResource) Update(
 	original := state.Name.ValueString()
 	// A changed version number is the request to send the password again.
 	sendPassword := !password.IsNull() && !plan.PasswordWOVersion.Equal(state.PasswordWOVersion)
+	refuseOwnAccountChanges(&resp.Diagnostics, original,
+		ownAccountChanges(ctx, r.options, state, &plan, sendPassword))
+	if resp.Diagnostics.HasError() {
+		return
+	}
 
 	current, found, err := r.get(ctx, state.ID.ValueString())
 	if err != nil {
@@ -843,6 +879,11 @@ func (r *UserResource) Delete(
 ) {
 	var state UserResourceModel
 	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	refuseOwnAccountChanges(&resp.Diagnostics, state.ID.ValueString(),
+		ownAccountChanges(ctx, r.options, state, nil, false))
 	if resp.Diagnostics.HasError() {
 		return
 	}

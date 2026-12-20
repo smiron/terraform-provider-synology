@@ -23,6 +23,8 @@ type Options struct {
 	AllowRootTasks bool
 	// User is the account the provider signs in with.
 	User string
+	// Port is the TCP port the provider connects to DSM on.
+	Port int
 }
 
 // OptionsOf returns the options in provider data, or the zero Options, which

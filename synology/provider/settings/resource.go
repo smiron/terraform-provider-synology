@@ -21,6 +21,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/synology-community/go-synology"
+	"github.com/synology-community/terraform-provider-synology/synology/lockout"
+	"github.com/synology-community/terraform-provider-synology/synology/providerdata"
 	"github.com/synology-community/terraform-provider-synology/synology/webapi"
 )
 
@@ -68,8 +70,9 @@ func (p page) write() string {
 
 // pageResource is the resource for one page.
 type pageResource struct {
-	page   page
-	client synology.Api
+	page    page
+	client  synology.Api
+	options providerdata.Options
 }
 
 var (
@@ -208,6 +211,7 @@ func (r *pageResource) Configure(
 		return
 	}
 	r.client = client
+	r.options = providerdata.OptionsOf(req.ProviderData)
 }
 
 // version is the API version to call: the page's, or the DSM's newest when
@@ -331,6 +335,10 @@ func (r *pageResource) apply(ctx context.Context, plan, config values) (values, 
 
 	after := current
 	if len(differing) > 0 {
+		if err := lockout.Settings(r.options, r.page.api, current, params); err != nil {
+			diags.AddError("Refused: the change would lock the provider out", err.Error())
+			return nil, diags
+		}
 		version, err := r.version(ctx)
 		if err == nil {
 			err = webapi.Write(func() error {

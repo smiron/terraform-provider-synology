@@ -2,14 +2,14 @@
 page_title: "Settings: synology_settings_login_portal"
 subcategory: "Settings"
 description: |-
-  The settings of Control Panel > Login Portal > DSM. DSM's own web server. A change of port moves DSM: point the provider's host at the new port.
+  The settings of Control Panel > Login Portal > DSM. DSM's own web server. The provider refuses to change https_port when it is the port the provider connects to, which would cut it off in the middle of the apply: change that port in DSM, then point the provider's host at the new port.
   Only what you set is managed. An argument left out keeps the value DSM has; it is read into state, and a change made to it in DSM is not reverted.Nothing is written when DSM already matches, so bringing settings under Terraform changes nothing.Destroying the resource leaves the settings as they are: settings cannot be deleted.A write sends the arguments you set, and after it the page is read back: a value DSM did not keep is reported as a warning, and shows in the next plan.
   DSM API: SYNO.Core.Web.DSM, version 2, methods get and set. For a setting this resource does not have, use synology_api_settings with that API.
 ---
 
 # Settings: Login Portal (Resource)
 
-The settings of Control Panel > Login Portal > DSM. DSM's own web server. A change of port moves DSM: point the provider's `host` at the new port.
+The settings of Control Panel > Login Portal > DSM. DSM's own web server. The provider refuses to change `https_port` when it is the port the provider connects to, which would cut it off in the middle of the apply: change that port in DSM, then point the provider's `host` at the new port.
 
 - **Only what you set is managed.** An argument left out keeps the value DSM has; it is read into state, and a change made to it in DSM is not reverted.
 - **Nothing is written when DSM already matches,** so bringing settings under Terraform changes nothing.
