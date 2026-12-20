@@ -520,8 +520,9 @@ func (f *ImageResource) Update(
 	// What DSM holds (name, type, source) replaces the image, so what
 	// changes in place lives only in state: auto_clean, storage_name once
 	// storage_id is known, and the source an imported image records for the
-	// first time. The update
-	// response starts out empty: without this, every such change failed.
+	// first time. The update response starts out as the prior state, so the
+	// empty Update this replaces failed every such change with "Provider
+	// produced inconsistent result after apply".
 	plan.ID = state.ID
 	if plan.UsedSize.IsUnknown() {
 		plan.UsedSize = state.UsedSize

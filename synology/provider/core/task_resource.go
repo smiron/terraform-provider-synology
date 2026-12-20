@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
@@ -34,6 +35,10 @@ type TaskResourceModel struct {
 
 	Service types.String `tfsdk:"service"`
 	Script  types.String `tfsdk:"script"`
+	// ScriptWO is write-only: it is in configuration, never in plan or
+	// state.
+	ScriptWO        types.String `tfsdk:"script_wo"`
+	ScriptWOVersion types.Int64  `tfsdk:"script_wo_version"`
 
 	Schedule types.String `tfsdk:"schedule"`
 	User     types.String `tfsdk:"user"`
@@ -203,6 +208,17 @@ func (p *TaskResource) Create(
 		resp.Diagnostics.AddError("Failed to create task", err.Error())
 		return
 	}
+	// Write-only values are in configuration only.
+	scriptWO := types.StringNull()
+	if !req.Config.Raw.IsNull() {
+		resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("script_wo"), &scriptWO)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+	}
+	if !scriptWO.IsNull() {
+		taskReq.Extra.Script = scriptWO.ValueString()
+	}
 
 	var taskCreate func(ctx context.Context, req core.TaskRequest) (*core.TaskResult, error)
 	if taskReq.Owner == "root" {
@@ -270,11 +286,27 @@ func (p *TaskResource) Update(
 
 	taskReq.ID = state.ID.ValueInt64Pointer()
 
+	// A write-only script is sent when its version changes. Otherwise DSM
+	// keeps the one it has, which is sent back: an update sends the whole
+	// task.
+	scriptWO := types.StringNull()
+	if !req.Config.Raw.IsNull() {
+		resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("script_wo"), &scriptWO)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+	}
+	sendScript := !scriptWO.IsNull() && !plan.ScriptWOVersion.Equal(state.ScriptWOVersion)
+	keepDSMScript := !scriptWO.IsNull() && !sendScript
+	if sendScript {
+		taskReq.Extra.Script = scriptWO.ValueString()
+	}
+
 	// With no schedule in configuration, getTaskRequest makes a single run
 	// today, and sending that would replace whatever schedule DSM has on
 	// every change to the task. The schedule is not managed then: send DSM's
 	// own back, as its dialog does.
-	if !hasSchedule(plan.Schedule) {
+	if !hasSchedule(plan.Schedule) || keepDSMScript {
 		d, found, err := p.detail(ctx, state.ID.ValueInt64())
 		if err != nil {
 			resp.Diagnostics.AddError("Failed to read task", err.Error())
@@ -290,11 +322,16 @@ func (p *TaskResource) Update(
 			)
 			return
 		}
-		if d.Schedule != nil {
-			taskReq.Schedule = *d.Schedule
+		if keepDSMScript && d.Extra != nil && d.Extra.Script != nil {
+			taskReq.Extra.Script = *d.Extra.Script
 		}
-		if plan.Schedule.IsUnknown() {
-			plan.Schedule = refreshedSchedule(types.StringNull(), taskReq.Schedule)
+		if !hasSchedule(plan.Schedule) {
+			if d.Schedule != nil {
+				taskReq.Schedule = *d.Schedule
+			}
+			if plan.Schedule.IsUnknown() {
+				plan.Schedule = refreshedSchedule(types.StringNull(), taskReq.Schedule)
+			}
 		}
 	}
 
@@ -471,8 +508,30 @@ func (p *TaskResource) Schema(
 				Optional:            true,
 			},
 			"script": schema.StringAttribute{
-				MarkdownDescription: "Script content to run in the task.",
+				MarkdownDescription: "Script content to run in the task. Kept in state; to keep it out, use `script_wo`.",
 				Optional:            true,
+				Validators: []validator.String{
+					stringvalidator.ConflictsWith(path.MatchRoot("script_wo")),
+				},
+			},
+			"script_wo": schema.StringAttribute{
+				MarkdownDescription: "Script content to run in the task, write-only: sent to DSM when the task is created " +
+					"and when `script_wo_version` changes, and never stored in state. Needs Terraform 1.11 or later. " +
+					"Conflicts with `script`.",
+				Optional:  true,
+				Sensitive: true,
+				WriteOnly: true,
+				Validators: []validator.String{
+					stringvalidator.ConflictsWith(path.MatchRoot("script")),
+					stringvalidator.AlsoRequires(path.MatchRoot("script_wo_version")),
+				},
+			},
+			"script_wo_version": schema.Int64Attribute{
+				MarkdownDescription: "Change this number to send `script_wo` to DSM again.",
+				Optional:            true,
+				Validators: []validator.Int64{
+					int64validator.AlsoRequires(path.MatchRoot("script_wo")),
+				},
 			},
 			"user": schema.StringAttribute{
 				MarkdownDescription: "The user that will execute the task.",
@@ -650,7 +709,8 @@ func (m *TaskResourceModel) refresh(d taskDetail) {
 	m.Enable = types.BoolValue(d.Enable)
 
 	if d.Extra != nil {
-		if d.Extra.Script != nil {
+		// With script_wo the script is kept out of state.
+		if d.Extra.Script != nil && m.ScriptWOVersion.IsNull() {
 			m.Script = types.StringValue(*d.Extra.Script)
 		}
 		if d.Extra.NotifyEnable != nil {

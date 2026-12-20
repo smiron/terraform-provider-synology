@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/listvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
@@ -35,6 +36,10 @@ type EventResourceModel struct {
 	Name types.String `tfsdk:"name"`
 
 	Script types.String `tfsdk:"script"`
+	// ScriptWO is write-only: it is in configuration, never in plan or
+	// state.
+	ScriptWO        types.String `tfsdk:"script_wo"`
+	ScriptWOVersion types.Int64  `tfsdk:"script_wo_version"`
 
 	User  types.String `tfsdk:"user"`
 	Event types.String `tfsdk:"event"`
@@ -83,6 +88,17 @@ func (p *EventResource) Create(
 	}
 
 	eventReq := getEventRequest(data)
+	// Write-only values are in configuration only.
+	if !req.Config.Raw.IsNull() {
+		var scriptWO types.String
+		resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("script_wo"), &scriptWO)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+		if !scriptWO.IsNull() {
+			eventReq.Operation = scriptWO.ValueString()
+		}
+	}
 
 	var eventCreate func(ctx context.Context, req core.EventRequest) (*core.EventResult, error)
 
@@ -207,6 +223,30 @@ func (p *EventResource) Update(
 	}
 
 	eventReq := getEventRequest(plan)
+	// A write-only script is sent when its version changes. Otherwise DSM
+	// keeps the one it has, which is sent back: an update sends the whole
+	// task.
+	if !req.Config.Raw.IsNull() {
+		var scriptWO types.String
+		resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("script_wo"), &scriptWO)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+		switch {
+		case scriptWO.IsNull():
+		case !plan.ScriptWOVersion.Equal(state.ScriptWOVersion):
+			eventReq.Operation = scriptWO.ValueString()
+		default:
+			current, err := p.client.EventGet(webapi.Repeatable(ctx), state.Name.ValueString())
+			if err != nil {
+				resp.Diagnostics.AddError("Failed to read event", err.Error())
+				return
+			}
+			if current != nil {
+				eventReq.Operation = current.Operation
+			}
+		}
+	}
 
 	var eventUpdate func(ctx context.Context, req core.EventRequest) (*core.EventResult, error)
 
@@ -245,6 +285,10 @@ func (p *EventResource) Update(
 
 	if !plan.Script.Equal(state.Script) {
 		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("script"), plan.Script)...)
+	}
+	if !plan.ScriptWOVersion.Equal(state.ScriptWOVersion) {
+		resp.Diagnostics.Append(
+			resp.State.SetAttribute(ctx, path.Root("script_wo_version"), plan.ScriptWOVersion)...)
 	}
 	if !plan.User.Equal(state.User) {
 		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("user"), plan.User)...)
@@ -351,7 +395,10 @@ func (p *EventResource) Read(
 	}
 
 	data.Name = types.StringValue(event.Name)
-	data.Script = types.StringValue(event.Operation)
+	// With script_wo the script is kept out of state.
+	if data.ScriptWOVersion.IsNull() {
+		data.Script = types.StringValue(event.Operation)
+	}
 	if owner := eventOwner(event.Owner); owner != "" {
 		data.User = types.StringValue(owner)
 	}
@@ -394,8 +441,30 @@ func (p *EventResource) Schema(
 				},
 			},
 			"script": schema.StringAttribute{
-				MarkdownDescription: "Script content to run in the event.",
-				Required:            true,
+				MarkdownDescription: "Script content to run in the event. Kept in state; to keep it out, use " +
+					"`script_wo`. Exactly one of the two is required.",
+				Optional: true,
+				Validators: []validator.String{
+					stringvalidator.ExactlyOneOf(path.MatchRoot("script"), path.MatchRoot("script_wo")),
+				},
+			},
+			"script_wo": schema.StringAttribute{
+				MarkdownDescription: "Script content to run in the event, write-only: sent to DSM when the task is " +
+					"created and when `script_wo_version` changes, and never stored in state. Needs Terraform 1.11 " +
+					"or later.",
+				Optional:  true,
+				Sensitive: true,
+				WriteOnly: true,
+				Validators: []validator.String{
+					stringvalidator.AlsoRequires(path.MatchRoot("script_wo_version")),
+				},
+			},
+			"script_wo_version": schema.Int64Attribute{
+				MarkdownDescription: "Change this number to send `script_wo` to DSM again.",
+				Optional:            true,
+				Validators: []validator.Int64{
+					int64validator.AlsoRequires(path.MatchRoot("script_wo")),
+				},
 			},
 			"user": schema.StringAttribute{
 				MarkdownDescription: "The user that will execute the event.",

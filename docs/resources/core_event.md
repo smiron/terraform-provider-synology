@@ -30,12 +30,16 @@ resource "synology_core_event" "test" {
 ### Required
 
 - `name` (String) The name of the event to install.
-- `script` (String) Script content to run in the event.
 
 ### Optional
 
+> **NOTE**: [Write-only arguments](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments) are supported in Terraform 1.11 and later.
+
 - `event` (String) Event trigger to run script. One of `bootup` or `shutdown`
 - `run` (Boolean) Whether to run the event after creation.
+- `script` (String) Script content to run in the event. Kept in state; to keep it out, use `script_wo`. Exactly one of the two is required.
+- `script_wo` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) Script content to run in the event, write-only: sent to DSM when the task is created and when `script_wo_version` changes, and never stored in state. Needs Terraform 1.11 or later.
+- `script_wo_version` (Number) Change this number to send `script_wo` to DSM again.
 - `user` (String) The user that will execute the event.
 - `when` (List of String) When to run the event. Valid values are `apply` and `destroy`.
 
