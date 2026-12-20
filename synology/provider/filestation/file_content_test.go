@@ -49,7 +49,7 @@ func newFileStore(s *webapitest.Server) *fileStore {
 	s.Handle(fileUploadAPI, "upload", func(c webapitest.Call) (any, int) {
 		fs.mu.Lock()
 		defer fs.mu.Unlock()
-		p := strings.TrimSuffix(c.Raw["path"], "/") + "/config.bin"
+		p := strings.TrimSuffix(c.Raw["path"], "/") + "/" + c.FileNames["file"]
 		fs.files[p] = c.Files["file"]
 		fs.uploads = append(fs.uploads, string(c.Files["file"]))
 		return map[string]any{}, 0

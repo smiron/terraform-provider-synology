@@ -28,8 +28,10 @@ type Call struct {
 	Params map[string]any
 	// Raw are the parameters exactly as sent.
 	Raw map[string]string
-	// Files are the files uploaded with the call, by form field.
-	Files map[string][]byte
+	// Files are the files uploaded with the call, and FileNames their names,
+	// by form field.
+	Files     map[string][]byte
+	FileNames map[string]string
 }
 
 // Handler answers one API method: the "data" of the answer, or a non-zero DSM
@@ -272,6 +274,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	// An upload sends every parameter, and the file, as multipart form
 	// data; any other call as a URL query or form.
 	files := map[string][]byte{}
+	fileNames := map[string]string{}
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
 		if err := r.ParseMultipartForm(64 << 20); err != nil {
 			writeError(w, 101)
@@ -291,6 +294,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				files[field] = b
+				fileNames[field] = h.Filename
 			}
 		}
 	} else if err := r.ParseForm(); err != nil {
@@ -299,11 +303,12 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 
 	c := Call{
-		API:    r.Form.Get("api"),
-		Method: r.Form.Get("method"),
-		Params: map[string]any{},
-		Raw:    map[string]string{},
-		Files:  files,
+		API:       r.Form.Get("api"),
+		Method:    r.Form.Get("method"),
+		Params:    map[string]any{},
+		Raw:       map[string]string{},
+		Files:     files,
+		FileNames: fileNames,
 	}
 	c.Version, _ = strconv.Atoi(r.Form.Get("version"))
 	s.mu.Lock()
