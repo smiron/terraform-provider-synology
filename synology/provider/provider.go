@@ -9,6 +9,7 @@ import (
 	"os"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/99designs/keyring"
@@ -35,6 +36,7 @@ import (
 	"github.com/synology-community/terraform-provider-synology/synology/providerdata"
 	"github.com/synology-community/terraform-provider-synology/synology/resourcewrap"
 	"github.com/synology-community/terraform-provider-synology/synology/webapi"
+	"github.com/synology-community/terraform-provider-synology/synology/writeguard"
 )
 
 const (
@@ -108,6 +110,15 @@ func getBoolWithEnvFallback(attr types.Bool, envVar string, defaultValue bool) b
 		}
 	}
 	return defaultValue
+}
+
+// hostOf is the host name or address in the provider's host URL.
+func hostOf(host string) string {
+	u, err := url.Parse(host)
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(u.Hostname())
 }
 
 // portOf is the TCP port the provider connects to for host. The client
@@ -229,7 +240,8 @@ func (p *SynologyProvider) Schema(
 			},
 			"allow_script_tasks": schema.BoolAttribute{
 				MarkdownDescription: "Allow creating and changing Task Scheduler tasks (`synology_core_task`, " +
-					"`synology_core_event`), and running them. A task runs its script with every right of its owner, " +
+					"`synology_core_event`), and running them (their `run` argument, the `synology_core_task_run` action). " +
+					"A task runs its script with every right of its owner, " +
 					"so this is off by default. Destroying a task, and reading one, need no opt-in. Can be specified " +
 					"with the `SYNOLOGY_ALLOW_SCRIPT_TASKS` environment variable.",
 				Optional: true,
@@ -306,7 +318,7 @@ func (p *SynologyProvider) Configure(
 	} else {
 		tlsOptions.pins = splitPins(os.Getenv(SYNOLOGY_TLS_SPKI_SHA256_ENV_VAR))
 	}
-	options := providerdata.Options{User: user, Port: portOf(host)}
+	options := providerdata.Options{User: user, Host: hostOf(host), Port: portOf(host)}
 	var optErr error
 	if options.AllowScriptTasks, optErr = strictBool(
 		data.AllowScriptTasks,
@@ -439,6 +451,10 @@ func (p *SynologyProvider) Configure(
 		return
 	}
 	transport.TLSClientConfig = tlsConfig
+	// Acceptance tests keep to the objects they make: see writeguard.
+	if guard := writeguard.FromEnv(); guard != nil {
+		cli.Client().HTTPClient.Transport = guard.Transport(transport)
+	}
 
 	// Signing in, and checking that a cached session is still valid, are
 	// safe to repeat.
@@ -596,6 +612,7 @@ func (p *SynologyProvider) Functions(ctx context.Context) []func() function.Func
 func (p *SynologyProvider) Actions(ctx context.Context) []func() action.Action {
 	var resp []func() action.Action
 	resp = append(resp, container.Actions()...)
+	resp = append(resp, core.Actions()...)
 	return resp
 }
 

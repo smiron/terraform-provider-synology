@@ -15,9 +15,13 @@ func Resources() []func() resource.Resource {
 		NewCloudInitResource,
 		NewFolderResource,
 		NewIsoResource,
+		NewSharingLinkResource,
+		NewIsoMountResource,
 	}
 }
 
 func DataSources() []func() datasource.DataSource {
-	return []func() datasource.DataSource{}
+	return []func() datasource.DataSource{
+		NewPathDataSource,
+	}
 }

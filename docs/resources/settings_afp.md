@@ -25,7 +25,9 @@ DSM API: `SYNO.Core.FileServ.AFP`, version 2, methods `get` and `set`. For a set
 
 ### Optional
 
+- `apply_default_umask` (Boolean) Apply the default UNIX permission mask to new files. (DSM: `enable_umask`)
 - `enabled` (Boolean) Enable AFP service. (DSM: `enable_afp`)
+- `quick_disconnect` (Boolean) Close a connection at once when its client goes away. (DSM: `enable_disconnect_quick`)
 
 ### Read-Only
 

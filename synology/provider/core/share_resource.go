@@ -239,8 +239,16 @@ func (r *ShareResource) Configure(
 // get reads one shared folder. The second result is false when it does not
 // exist.
 func (r *ShareResource) get(ctx context.Context, name string) (shareInfo, bool, error) {
+	return getShare(ctx, r.client, name)
+}
+
+// getShare reads one shared folder: among other things its volume (vol_path)
+// and UUID, which resources that act on a shared folder by name use to find
+// its path on the volume and to notice that it was recreated. The second
+// result is false when it does not exist.
+func getShare(ctx context.Context, client synology.Api, name string) (shareInfo, bool, error) {
 	var info shareInfo
-	err := webapi.CallInto(ctx, r.client, shareAPI, "get", 1, webapi.Params{
+	err := webapi.CallInto(ctx, client, shareAPI, "get", 1, webapi.Params{
 		"name":       name,
 		"additional": shareAdditional,
 	}, &info)

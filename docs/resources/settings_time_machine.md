@@ -27,6 +27,7 @@ DSM API: `SYNO.Core.FileServ.ServiceDiscovery`, version 1, methods `get` and `se
 
 - `over_afp` (Boolean) Enable Bonjour Time Machine broadcast via AFP. (DSM: `enable_afp_time_machine`)
 - `over_smb` (Boolean) Enable Bonjour Time Machine broadcast via SMB. (DSM: `enable_smb_time_machine`)
+- `shares` (List of String) The shared folders Macs may back up to with Time Machine. Every one must exist. (DSM: `time_machine_shares`)
 
 ### Read-Only
 

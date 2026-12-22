@@ -47,6 +47,31 @@ func Settings(opts providerdata.Options, api string, current, next map[string]an
 	)
 }
 
+// ReverseProxySource refuses a reverse proxy rule whose source would take
+// over a port DSM serves on, or the address the provider connects to. host
+// is "" for a rule that answers every host name.
+func ReverseProxySource(opts providerdata.Options, host string, port int, dsmPorts ...int) error {
+	for _, p := range dsmPorts {
+		if p != 0 && port == p {
+			return fmt.Errorf(
+				"port %d is one DSM itself serves on; a reverse proxy rule there would take DSM's pages over",
+				port,
+			)
+		}
+	}
+	if opts.Port == 0 || port != opts.Port {
+		return nil
+	}
+	if host == "" || strings.EqualFold(host, opts.Host) {
+		return fmt.Errorf(
+			"the provider connects to DSM at %s:%d, and this rule would answer there instead of DSM",
+			opts.Host,
+			opts.Port,
+		)
+	}
+	return nil
+}
+
 // IsOwnAccount reports whether name is the account the provider signs in
 // with. DSM user names are not case-sensitive.
 func IsOwnAccount(opts providerdata.Options, name string) bool {

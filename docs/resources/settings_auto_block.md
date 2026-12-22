@@ -35,10 +35,10 @@ resource "synology_settings_auto_block" "this" {
 
 ### Optional
 
-- `attempts` (Number) Login attempts before an address is blocked. (DSM: `attempts`)
-- `enabled` (Boolean) Enable auto block. (DSM: `enable`)
-- `unblock_after_days` (Number) Unblock after (days); 0 keeps blocks for ever. (DSM: `expire_day`)
-- `within_minutes` (Number) Within (minutes). (DSM: `within_mins`)
+- `attempts` (Number) Login attempts before an address is blocked, 1 to 99999. (DSM: `attempts`)
+- `enabled` (Boolean) Enable auto block. While it is off, DSM keeps no other setting. (DSM: `enable`)
+- `unblock_after_days` (Number) Unblock after (days), up to 999; 0 keeps blocks for ever. (DSM: `expire_day`)
+- `within_minutes` (Number) Within (minutes), 1 to 99999. (DSM: `within_mins`)
 
 ### Read-Only
 

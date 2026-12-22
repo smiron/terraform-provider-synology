@@ -16,7 +16,7 @@ Resource for creating a password hash.
 
 ### Required
 
-- `password` (String) Password data.
+- `password` (String, Sensitive) Password data.
 
 ### Read-Only
 

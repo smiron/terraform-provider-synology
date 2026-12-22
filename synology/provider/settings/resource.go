@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/setvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -27,7 +28,16 @@ import (
 	"github.com/synology-community/terraform-provider-synology/synology/providerdata"
 	"github.com/synology-community/terraform-provider-synology/synology/util"
 	"github.com/synology-community/terraform-provider-synology/synology/webapi"
+	"github.com/synology-community/terraform-provider-synology/synology/writeguard"
 )
+
+// Settings pages name no object: the acceptance tests' write guard lets
+// their writes through only when settings writes are allowed.
+func init() {
+	for _, p := range pages {
+		writeguard.RegisterSettings(p.api)
+	}
+}
 
 // page is one page of DSM's settings and the API behind it.
 type page struct {
@@ -50,6 +60,16 @@ type page struct {
 	// when configuration does not set them: DSM refuses a write of some
 	// pages without them.
 	carry []string
+	// prepare, if set, completes a write's parameters from DSM's answer,
+	// for keys DSM needs that are worked out rather than carried.
+	prepare func(params, current map[string]any)
+	// wrap, if set, is the name of the object a write's parameters go in:
+	// some APIs read their keys flat but take them inside one parameter.
+	wrap string
+	// ports names keys that hold a port a service of the NAS listens on. A
+	// write that moves one to the port the provider connects to DSM on is
+	// refused.
+	ports []string
 }
 
 // field is one attribute of a page.
@@ -173,6 +193,14 @@ func (r *pageResource) Schema(
 			case hi != nil:
 				validators = append(validators, int64validator.AtMost(*hi))
 			}
+			if c, ok := f.codec.(intCodec); ok {
+				if len(c.oneOf) > 0 {
+					validators = append(validators, int64validator.OneOf(c.oneOf...))
+				}
+				if len(c.noneOf) > 0 {
+					validators = append(validators, int64validator.NoneOf(c.noneOf...))
+				}
+			}
 			attrs[f.name] = schema.Int64Attribute{
 				MarkdownDescription: desc, Optional: true, Computed: true, Validators: validators,
 				PlanModifiers: []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
@@ -181,6 +209,9 @@ func (r *pageResource) Schema(
 			var validators []validator.String
 			if allowed := f.codec.allowed(); len(allowed) > 0 {
 				validators = append(validators, stringvalidator.OneOf(allowed...))
+			}
+			if c, ok := f.codec.(stringCodec); ok && c.maxLen > 0 {
+				validators = append(validators, stringvalidator.LengthAtMost(c.maxLen))
 			}
 			attrs[f.name] = schema.StringAttribute{
 				MarkdownDescription: desc, Optional: true, Computed: true, Validators: validators,
@@ -193,8 +224,15 @@ func (r *pageResource) Schema(
 				PlanModifiers: []planmodifier.List{listplanmodifier.UseStateForUnknown()},
 			}
 		case kindStringSet:
+			var validators []validator.Set
+			if allowed := f.codec.allowed(); len(allowed) > 0 {
+				validators = append(
+					validators,
+					setvalidator.ValueStringsAre(stringvalidator.OneOf(allowed...)),
+				)
+			}
 			attrs[f.name] = schema.SetAttribute{
-				MarkdownDescription: desc, Optional: true, Computed: true,
+				MarkdownDescription: desc, Optional: true, Computed: true, Validators: validators,
 				ElementType:   types.StringType,
 				PlanModifiers: []planmodifier.Set{setplanmodifier.UseStateForUnknown()},
 			}
@@ -355,9 +393,19 @@ func (r *pageResource) apply(ctx context.Context, plan, config values) (values, 
 				}
 			}
 		}
+		if r.page.prepare != nil {
+			r.page.prepare(params, current)
+		}
 		if err := lockout.Settings(r.options, r.page.api, current, params); err != nil {
 			diags.AddError("Refused: the change would lock the provider out", err.Error())
 			return nil, diags
+		}
+		if err := r.refusePorts(current, params); err != nil {
+			diags.AddError("Refused: the change would lock the provider out", err.Error())
+			return nil, diags
+		}
+		if r.page.wrap != "" {
+			params = map[string]any{r.page.wrap: params}
 		}
 		version, err := r.version(ctx)
 		if err == nil {
@@ -427,6 +475,29 @@ func (r *pageResource) apply(ctx context.Context, plan, config values) (values, 
 		)
 	}
 	return out, diags
+}
+
+// refusePorts refuses a write that moves a port of the page's to the port
+// the provider connects to DSM on: a service there would take DSM's place.
+func (r *pageResource) refusePorts(current, params map[string]any) error {
+	if r.options.Port == 0 {
+		return nil
+	}
+	for _, k := range r.page.ports {
+		next, set := params[k]
+		if !set || fmt.Sprint(next) == fmt.Sprint(current[k]) {
+			continue
+		}
+		if n, err := asInt(next); err == nil && n == int64(r.options.Port) {
+			return fmt.Errorf(
+				"%s: the provider connects to DSM on port %d, and a service of the NAS listening there "+
+					"would cut it off. Choose another port",
+				k,
+				n,
+			)
+		}
+	}
+	return nil
 }
 
 func nullOf(k kind) attr.Value {

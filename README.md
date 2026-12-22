@@ -87,7 +87,7 @@ resource "synology_container_project" "app" {
 
 - [Go 1.21+](https://golang.org/doc/install)
 - [Terraform 1.5+](https://www.terraform.io/downloads)
-- [Docker Desktop](https://www.docker.com/products/docker-desktop) (for acceptance tests)
+- A Synology NAS with a test DSM on it (for acceptance tests, see below)
 - Make (optional, for convenience commands)
 
 #### Building
@@ -114,32 +114,40 @@ go test ./synology/...
 
 **Acceptance Tests:**
 
-The provider uses [testcontainers-go](https://testcontainers.com/) to run acceptance tests against a virtualized Synology DSM instance. This avoids the need to test against real infrastructure.
+Acceptance tests need a DSM to run against. Synology's EULA allows DSM, Virtual DSM included, only on Synology hardware, so that DSM lives on a Synology NAS. The tests reach it in one of two ways.
+
+*A Virtual DSM on your NAS (recommended).* In DSM, install **Virtual Machine Manager**, create a **Virtual DSM** guest (every Plus-series NAS comes with one free license), finish its setup wizard and create an administrator for the tests. Then put this in `.env` at the repository root and run `make testacc`:
 
 ```bash
-# Run all acceptance tests
-TF_ACC=1 go test ./synology/provider/... -v -timeout 30m
-
-# Run specific test
-TF_ACC=1 go test ./synology/provider/... -v -run TestAccResource_ContainerProject
-
-# Show DSM container output
-TF_ACC=1 DSM_STDOUT=1 go test ./synology/provider/... -v
+SYNOLOGY_ACC_EXTERNAL=1
+SYNOLOGY_HOST=https://<virtual-dsm-ip>:5001
+SYNOLOGY_USER=terraform
+SYNOLOGY_PASSWORD=<password>
+# SYNOLOGY_OTP_SECRET=<secret>   # only if that account uses 2-step verification
+# DSM's certificate is checked: pin the Virtual DSM's self-signed one (see the provider docs)
+SYNOLOGY_TLS_SPKI_SHA256=<base64 SHA-256 of its public key>
 ```
 
-**How Acceptance Tests Work:**
+`SYNOLOGY_ACC_EXTERNAL=1` is what makes the tests use `SYNOLOGY_*` as given. Without it they never aim at the host in `SYNOLOGY_*`, so a CI job with secrets for a real NAS can't reach it by accident. The tests create and delete real objects, so point them at a DSM you use only for testing, never your main one.
 
-1. Test runner starts a Docker Compose stack with a virtual DSM instance (using `vdsm/virtual-dsm`)
-1. Container runs in software emulation mode (TCG) - no KVM required, works on all platforms
-1. Tests wait for DSM API to become available (2-5 minutes on first run)
-1. Tests execute against the virtual DSM
-1. Container is cleaned up automatically
+`SYNOLOGY_ACC_EXTERNAL=1` also turns on the provider's write guard. The provider then refuses to send DSM any write that does not name only objects whose names start with `tfacc-` (`SYNOLOGY_ACC_WRITE_PREFIX` names another prefix): a user, a group, a shared folder and the paths inside it, an object whose id it saw listed under such a name. A write it cannot tie to such an object is refused. These variables change what it lets through:
 
-**Cross-Platform Compatibility:**
+- `SYNOLOGY_ACC_WRITE_SETTINGS=1` lets writes to settings through too, such as the SMB page or a schedule, which name no object. Without it, those tests fail.
+- `SYNOLOGY_ACC_WRITE_ALLOW=busybox,ContainerManager` lists names that pass as if they had the prefix, for objects a test cannot name, such as an image to pull or a package.
 
-- ✅ macOS (Intel and Apple Silicon)
-- ✅ Linux (with or without KVM)
-- ✅ Windows (with Docker Desktop)
+*The `docker-compose.yaml` virtual DSM.* Without `SYNOLOGY_ACC_EXTERNAL`, `TestMain` starts [`ghcr.io/vdsm/virtual-dsm`](https://github.com/vdsm/virtual-dsm) through [testcontainers-go](https://testcontainers.com/). That container needs `/dev/kvm`, which only a Linux Docker host with KVM has: Docker Desktop on macOS and Windows has none. Under the EULA that host must also be a Synology NAS. When compose can't start the container, the acceptance tests skip, and the unit tests run as usual.
+
+```bash
+# Run all acceptance tests (reads .env)
+make testacc
+
+# Run one test against the DSM in .env
+set -a; . ./.env; set +a
+TF_ACC=1 go test ./synology/provider/... -v -run TestAccResource_ContainerProject
+
+# Show the compose virtual DSM's output
+TF_ACC=1 DSM_STDOUT=1 go test ./synology/provider/... -v
+```
 
 **Troubleshooting Tests:**
 
@@ -153,13 +161,6 @@ docker logs dsm-test
 # Clean up test volumes
 docker volume prune
 ```
-
-**Performance Notes:**
-
-- First test run downloads ~2GB DSM image
-- DSM initialization takes 2-5 minutes on first start
-- Subsequent runs are faster (cached state)
-- TCG emulation is slower than KVM but works everywhere
 
 ## Development
 

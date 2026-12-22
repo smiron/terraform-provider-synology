@@ -1425,8 +1425,9 @@ func (f *ProjectResource) Schema(
 							Required:            true,
 						},
 						"content": schema.StringAttribute{
-							MarkdownDescription: "The content of the config.",
+							MarkdownDescription: "The content of the secret.",
 							Optional:            true,
+							Sensitive:           true,
 							Computed:            true,
 							PlanModifiers: []planmodifier.String{
 								stringplanmodifier.UseStateForUnknown(),
