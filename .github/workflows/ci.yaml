@@ -63,6 +63,9 @@ jobs:
           cache: true
       - run: go mod download
 
-      - name: Acceptance tests
-        run: |
-          SYNOLOGY_HOST=${{ secrets.SYNOLOGY_HOST }} SYNOLOGY_USER=${{ secrets.SYNOLOGY_USER }} SYNOLOGY_PASSWORD=${{ secrets.SYNOLOGY_PASSWORD }} TF_ACC=1 go test -v -cover -timeout 120m ./...
+      # Without a DSM: the tests that need one skip, the rest use a stand-in.
+      - name: Tests
+        env:
+          TF_ACC: "1"
+          SYNOLOGY_ACC_NO_DSM: "1"
+        run: go test -v -cover -timeout 30m ./...

@@ -55,7 +55,14 @@ func (l *logConsumer) Accept(logEntry testcontainers.Log) {
 // by accident.
 const externalDSMEnvVar = "SYNOLOGY_ACC_EXTERNAL"
 
+// noDSMEnvVar runs the tests without any DSM: the ones that need one skip.
+// CI sets it, since Synology allows Virtual DSM only on its own hardware.
+const noDSMEnvVar = "SYNOLOGY_ACC_NO_DSM"
+
 func runAcceptanceTests(m *testing.M) int {
+	if noDSM, _ := strconv.ParseBool(os.Getenv(noDSMEnvVar)); noDSM {
+		return runWithoutVirtualDSM(m)
+	}
 	if external, _ := strconv.ParseBool(os.Getenv(externalDSMEnvVar)); external {
 		return runAgainstExternalDSM(m)
 	}
