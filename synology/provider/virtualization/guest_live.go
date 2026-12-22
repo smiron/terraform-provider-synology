@@ -326,12 +326,18 @@ func disksMatch(configured []VDiskModel, sizes []int64) bool {
 }
 
 // imagesDiffer reports whether the plan names other images than state does.
-// A state without any, as after an import, says nothing about them.
+// A state without any, as after an import, says nothing about them, and nor
+// does a plan with an image that is not known yet.
 func imagesDiffer(plan, state []VDiskModel) bool {
+	if slices.ContainsFunc(plan, func(d VDiskModel) bool {
+		return d.ImageID.IsUnknown() || d.ImageName.IsUnknown()
+	}) {
+		return false
+	}
 	images := func(disks []VDiskModel) []string {
 		var out []string
 		for _, d := range disks {
-			if !d.ImageID.IsUnknown() && !d.ImageName.IsUnknown() && d.image() != "" {
+			if d.image() != "" {
 				out = append(out, d.image())
 			}
 		}

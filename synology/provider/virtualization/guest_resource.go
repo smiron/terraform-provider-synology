@@ -919,8 +919,10 @@ func (f *GuestResource) ValidateConfig(
 		diags := data.Networks.ElementsAs(ctx, &nics, true)
 		if !diags.HasError() {
 			for i, n := range nics {
-				hasID := !n.ID.IsNull() && !n.ID.IsUnknown() && n.ID.ValueString() != ""
-				hasName := !n.Name.IsNull() && !n.Name.IsUnknown() && n.Name.ValueString() != ""
+				// An unknown value, such as one from each.value, may still
+				// turn out to be set.
+				hasID := n.ID.IsUnknown() || n.ID.ValueString() != ""
+				hasName := n.Name.IsUnknown() || n.Name.ValueString() != ""
 				if !hasID && !hasName {
 					resp.Diagnostics.AddAttributeError(
 						path.Root("network"),

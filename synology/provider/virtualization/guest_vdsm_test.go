@@ -5,6 +5,7 @@ import (
 	"maps"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 
@@ -489,5 +490,94 @@ resource "synology_virtualization_guest" "test" {
 			}},
 			{Config: config, PlanOnly: true},
 		},
+	})
+}
+
+// fromExpressions is the guest with its arguments taken from source, an
+// expression for an object that has them.
+func fromExpressions(s *webapitest.Server, source string) string {
+	changes := map[string]string{}
+	for name := range guestArgs(nil) {
+		changes[name] = source + "." + name
+	}
+	return strings.Replace(
+		guestConfig(s, changes), `name = "Network A"`, "name = "+source+".network", 1,
+	)
+}
+
+func guestObject() string {
+	body := "{\n    network = \"Network A\"\n"
+	for name, value := range guestArgs(nil) {
+		body += fmt.Sprintf("    %s = %s\n", name, value)
+	}
+	return body + "  }"
+}
+
+// In a resource with for_each, every each.value is unknown while Terraform
+// validates the configuration.
+func TestGuestVDSM_argumentsFromForEach(t *testing.T) {
+	s := webapitest.New(t)
+	f := newFakeVMM(s)
+	config := strings.Replace(
+		fromExpressions(s, "each.value"),
+		`"synology_virtualization_guest" "test" {`,
+		`"synology_virtualization_guest" "test" {
+  for_each = local.guests`, 1,
+	) + "\nlocals {\n  guests = { lab = " + guestObject() + " }\n}\n" +
+		strings.Replace(importBlock, "guest.test", `guest.test["lab"]`, 1)
+	// Only planned: the test framework cannot hold a for_each resource in
+	// state.
+	r.UnitTest(t, r.TestCase{
+		ProtoV6ProviderFactories: acctest.UnitProviderFactories(),
+		Steps: []r.TestStep{{
+			Config:   config,
+			PlanOnly: true,
+			ConfigPlanChecks: r.ConfigPlanChecks{PostApplyPostRefresh: []plancheck.PlanCheck{
+				plancheck.ExpectResourceAction(guestAddr+`["lab"]`, plancheck.ResourceActionNoop),
+			}},
+		}},
+	})
+	if n := f.writes(); n != 0 {
+		t.Errorf("%d writes", n)
+	}
+}
+
+// Arguments from a resource that is not created yet are unknown in the plan
+// too, and are checked by the apply.
+func TestGuestVDSM_argumentsUnknownInThePlan(t *testing.T) {
+	s := webapitest.New(t)
+	f := newFakeVMM(s)
+	source := func(mac string) string {
+		return fromExpressions(s, "terraform_data.guest.output") +
+			"\nresource \"terraform_data\" \"guest\" {\n  input = " +
+			strings.Replace(guestObject(), "02:00:00:00:00:01", mac, 1) + "\n}\n"
+	}
+	t.Run("same", func(t *testing.T) {
+		run(
+			t,
+			f,
+			imported(s, f),
+			r.TestStep{Config: source("02:00:00:00:00:01"), Check: f.wrote(0)},
+		)
+	})
+	t.Run("different", func(t *testing.T) {
+		run(t, f, imported(s, f), r.TestStep{
+			Config:      source("02:00:00:00:00:02"),
+			ExpectError: regexp.MustCompile("Guest cannot be changed this way"),
+		})
+		if n := f.writes(); n != 0 {
+			t.Errorf("%d writes", n)
+		}
+	})
+}
+
+func TestGuest_networkWithoutIdentifier(t *testing.T) {
+	s := webapitest.New(t)
+	r.UnitTest(t, r.TestCase{
+		ProtoV6ProviderFactories: acctest.UnitProviderFactories(),
+		Steps: []r.TestStep{{
+			Config: strings.Replace(guestConfig(s, nil), `"Network A"`, `""`, 1), PlanOnly: true,
+			ExpectError: regexp.MustCompile("Missing network identifier"),
+		}},
 	})
 }
