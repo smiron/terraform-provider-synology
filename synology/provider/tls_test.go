@@ -93,7 +93,7 @@ func TestTLS_CAFileStillChecksTheName(t *testing.T) {
 	// The certificate names 127.0.0.1 and example.com, not localhost.
 	s.URL = regexp.MustCompile(`127\.0\.0\.1`).ReplaceAllString(s.URL, "localhost")
 	refused(t, s.ProviderBlock(`ca_file = "`+caFileOf(t, s)+`"`), regexp.MustCompile(
-		`(?s)certificate is valid for .*not localhost`,
+		`(?s)certificate\s+is\s+valid\s+for\s.*not\s+localhost`,
 	))
 }
 

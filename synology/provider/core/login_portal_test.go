@@ -327,6 +327,11 @@ func TestReverseProxy_CreateUpdateDelete(t *testing.T) {
 				},
 			},
 			{
+				ResourceName:      proxyAddr,
+				ImportState:       true,
+				ImportStateVerify: true,
+			},
+			{
 				Config: proxyConfig(s, source, `
   hsts           = true
   custom_headers = { Upgrade = "$http_upgrade", Connection = "$connection_upgrade" }

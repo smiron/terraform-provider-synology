@@ -257,3 +257,22 @@ func TestUpdate_WritesScriptScheduleAndUserToState(t *testing.T) {
 		t.Errorf("state after Update\nhave: %+v\nwant: %+v", have, planned)
 	}
 }
+
+// DSM 7.4.1 reports a task by weekday with repeat_date 0, whatever was sent.
+func TestRefreshedSchedule_ReadsWhatDSMReports(t *testing.T) {
+	end := int64(2)
+	for cron, days := range map[string]string{"30 2 * * *": "0,1,2,3,4,5,6", "30 2 * * 1,3": "1,3"} {
+		got := core.TaskSchedule{
+			Date: "2026/12/24", WeekDay: days, Hour: 2, Minute: 30, LastWorkHour: &end,
+		}
+		if s := refreshedSchedule(types.StringValue(cron), got); s.ValueString() != cron {
+			t.Errorf("refresh of %q gives %s", cron, s)
+		}
+		if s := refreshedSchedule(types.StringNull(), got); s.ValueString() != cron {
+			t.Errorf("import of %q gives %s", cron, s)
+		}
+		if s := refreshedSchedule(types.StringValue("0 4 * * *"), got); s.ValueString() != cron {
+			t.Errorf("a change to %q reads as %s", cron, s)
+		}
+	}
+}

@@ -272,3 +272,48 @@ func TestTransport(t *testing.T) {
 		t.Errorf("DSM received %q, want %q", sent, form.Encode())
 	}
 }
+
+// DSM deletes a task by an id inside a list of objects, and a container
+// network by a whole object.
+func TestCheck_DeletesInsideLists(t *testing.T) {
+	g := writeguard.New("tfacc-", false)
+	g.Learn(
+		writeguard.Call{API: "SYNO.Core.TaskScheduler", Method: "list"},
+		[]byte(
+			`{"success":true,"data":{"tasks":[{"id":3,"name":"tfacc-task"},{"id":4,"name":"backup"}]}}`,
+		),
+	)
+	for _, tt := range []struct {
+		api, method, param, value string
+		allowed                   bool
+	}{
+		{"SYNO.Core.TaskScheduler", "delete", "tasks", `[{"id":3}]`, true},
+		{"SYNO.Core.TaskScheduler", "delete", "tasks", `[{"id":4}]`, false},
+		{"SYNO.Core.TaskScheduler", "delete", "tasks", `[{"id":3},{"id":4}]`, false},
+		{"SYNO.Core.TaskScheduler", "delete", "tasks", `[]`, false},
+		{"SYNO.Docker.Network", "remove", "networks", `[{"name":"tfacc-net"}]`, true},
+		{"SYNO.Docker.Network", "remove", "networks", `[{"name":"bridge"}]`, false},
+		{"SYNO.Docker.Network", "remove", "networks", `[{"name":"tfacc-net","id":"0123456789abcdef"}]`, false},
+	} {
+		err := g.Check(writeguard.Call{
+			API:    tt.api,
+			Method: tt.method,
+			Params: writeguard.DecodeParams(map[string]string{tt.param: tt.value}),
+		})
+		if (err == nil) != tt.allowed {
+			t.Errorf("%s %s %s: %v, want allowed %t", tt.api, tt.method, tt.value, err, tt.allowed)
+		}
+	}
+}
+
+func TestFromEnv_IsSharedForTheSameSettings(t *testing.T) {
+	t.Setenv(writeguard.PrefixEnvVar, "tfacc-shared-")
+	a, b := writeguard.FromEnv(), writeguard.FromEnv()
+	if a == nil || a != b {
+		t.Error("the same settings give another guard")
+	}
+	t.Setenv("SYNOLOGY_HOST", "https://other.example.com")
+	if writeguard.FromEnv() == a {
+		t.Error("another DSM shares the guard")
+	}
+}
