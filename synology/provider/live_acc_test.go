@@ -1,13 +1,19 @@
 package provider
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/acctest"
 	r "github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/plancheck"
+	client "github.com/synology-community/go-synology"
+	synologyapi "github.com/synology-community/go-synology/pkg/api"
+	"github.com/synology-community/terraform-provider-synology/synology/webapi"
 )
 
 // The tests here create, change and delete objects on the DSM the acceptance
@@ -227,10 +233,97 @@ resource "synology_core_share" "test" {
 // The checklist is left alone: changing it can reset which checks a custom
 // one has on, and nothing puts those back.
 func TestAccLive_SecurityAdvisorSchedule(t *testing.T) {
-	hour, minute := os.Getenv("SYNOLOGY_ACC_SCAN_HOUR"), os.Getenv("SYNOLOGY_ACC_SCAN_MINUTE")
-	if hour == "" || minute == "" {
-		t.Skip("set SYNOLOGY_ACC_SCAN_HOUR and _MINUTE to the scan time the test DSM has")
+	var now struct {
+		Hour   int `json:"hour"`
+		Minute int `json:"minute"`
 	}
+	read(t, signIn(t), "SYNO.Core.SecurityScan.Conf", 1, &now)
+	// A time other than the one it has.
+	other := fmt.Sprintf("hour = %d\nminute = 45", (now.Hour+1)%24)
 	liveSettings(t, "security_advisor", "",
-		"hour = "+hour+"\nminute = "+minute, "hour = 5\nminute = 45")
+		fmt.Sprintf("hour = %d\nminute = %d", now.Hour, now.Minute), other)
+}
+
+// signIn returns a client for the external DSM, or skips the test when the
+// tests do not use one.
+func signIn(t *testing.T) *client.Client {
+	t.Helper()
+	if os.Getenv("TF_ACC") == "" || os.Getenv(externalDSMEnvVar) != "1" {
+		t.Skipf("needs TF_ACC=1 and %s=1", externalDSMEnvVar)
+	}
+	cli, err := newExternalClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cli.Login(webapi.Repeatable(t.Context()), synologyapi.LoginOptions{
+		Username:  os.Getenv(SYNOLOGY_USER_ENV_VAR),
+		Password:  os.Getenv(SYNOLOGY_PASSWORD_ENV_VAR),
+		OTPSecret: os.Getenv(SYNOLOGY_OTP_SECRET_ENV_VAR),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return cli
+}
+
+// read calls a read method: get for a settings API, info or list otherwise.
+func read(t *testing.T, cli *client.Client, api string, version int, out any) {
+	t.Helper()
+	method := "get"
+	switch {
+	case api == "SYNO.Core.System":
+		method = "info"
+	case !strings.HasSuffix(api, ".Conf"):
+		method = "list"
+	}
+	if err := webapi.CallInto(
+		webapi.Repeatable(t.Context()),
+		cli,
+		api,
+		method,
+		version,
+		nil,
+		out,
+	); err != nil {
+		t.Fatalf("%s %s: %v", api, method, err)
+	}
+}
+
+// TestAccCheckVirtualDSM fails unless the DSM is a Virtual DSM.
+// scripts/check-vdsm.sh runs it before anything that writes.
+func TestAccCheckVirtualDSM(t *testing.T) {
+	var info struct {
+		Model    string `json:"model"`
+		Firmware string `json:"firmware_ver"`
+	}
+	read(t, signIn(t), "SYNO.Core.System", 1, &info)
+	if info.Model != "VirtualDSM" {
+		t.Fatalf("the DSM's model is %q, not VirtualDSM", info.Model)
+	}
+	t.Logf("%s, %s", info.Model, info.Firmware)
+}
+
+var testName = regexp.MustCompile(`"(tfacc-[^"]*)"`)
+
+// TestAccCheckLeftovers fails when a test's object is still on the DSM.
+func TestAccCheckLeftovers(t *testing.T) {
+	cli := signIn(t)
+	for _, api := range []struct {
+		name    string
+		version int
+	}{
+		{"SYNO.Core.User", 1},
+		{"SYNO.Core.Group", 1},
+		{"SYNO.Core.Share", 1},
+		{"SYNO.Core.TaskScheduler", 3},
+		{"SYNO.Core.ISCSI.LUN", 1},
+		{"SYNO.Core.AppPortal.ReverseProxy", 1},
+		{"SYNO.Core.AppPortal.AccessControl", 1},
+		{"SYNO.Docker.Network", 1},
+	} {
+		var reply json.RawMessage
+		read(t, cli, api.name, api.version, &reply)
+		for _, m := range testName.FindAllStringSubmatch(string(reply), -1) {
+			t.Errorf("%s still has %s", api.name, m[1])
+		}
+	}
 }

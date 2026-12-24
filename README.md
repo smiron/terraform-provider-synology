@@ -138,6 +138,10 @@ SYNOLOGY_TLS_SPKI_SHA256=<base64 SHA-256 of its public key>
 *The `docker-compose.yaml` virtual DSM.* Without `SYNOLOGY_ACC_EXTERNAL`, `TestMain` starts [`ghcr.io/vdsm/virtual-dsm`](https://github.com/vdsm/virtual-dsm) through [testcontainers-go](https://testcontainers.com/). That container needs `/dev/kvm`, which only a Linux Docker host with KVM has: Docker Desktop on macOS and Windows has none. Under the EULA that host must also be a Synology NAS. When compose can't start the container, the acceptance tests skip, and the unit tests run as usual.
 
 ```bash
+# Check the provider against the Virtual DSM in .env: creates, changes and
+# deletes tfacc-* objects, and stops unless the DSM is a Virtual DSM
+scripts/check-vdsm.sh          # or --list, or part of a check's name
+
 # Run all acceptance tests (reads .env)
 make testacc
 
