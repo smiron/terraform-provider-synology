@@ -952,6 +952,7 @@ const (
 
 // cronFieldValues returns the values a cron bitfield encodes, ascending.
 func cronFieldValues(mask int64, fieldMax int64) []int64 {
+	// #nosec G115 -- mask is a set of bits, not a number: every bit is kept.
 	u := uint64(mask) &^ cronStarBit
 	values := make([]int64, 0, 8)
 	for i := int64(0); i <= fieldMax; i++ {
