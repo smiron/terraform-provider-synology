@@ -1,0 +1,55 @@
+{
+  "api": "SYNO.Core.Group.Member",
+  "method": "list",
+  "version": 1,
+  "params": {
+    "group": "administrators",
+    "limit": -1,
+    "offset": 0
+  },
+  "dsm": "DSM 7.4.1-90080 Update 2",
+  "shape": {
+    "types": [
+      "object"
+    ],
+    "keys": {
+      "offset": {
+        "types": [
+          "number"
+        ]
+      },
+      "total": {
+        "types": [
+          "number"
+        ]
+      },
+      "users": {
+        "types": [
+          "array"
+        ],
+        "items": {
+          "types": [
+            "object"
+          ],
+          "keys": {
+            "description": {
+              "types": [
+                "string"
+              ]
+            },
+            "name": {
+              "types": [
+                "string"
+              ]
+            },
+            "uid": {
+              "types": [
+                "number"
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

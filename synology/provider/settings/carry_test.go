@@ -45,6 +45,96 @@ func TestSecurityAdvisor_WritesInsideInputWithTheSchedule(t *testing.T) {
 	})
 }
 
+// DSM reports the checklist as defaultGroup and takes it as argGroup, and as
+// group in a second API. Sending it unchanged could reset real-time checks.
+func TestSecurityAdvisor_ChecklistIsSentOnlyWhenItChanges(t *testing.T) {
+	const api, conf = "SYNO.Core.SecurityScan.Conf", "SYNO.SecurityAdvisor.Conf"
+	s := webapitest.New(t)
+	st := s.Settings(api, "get", "set", map[string]any{
+		"enableSchedule": true, "weekday": "1", "hour": 3, "minute": 0,
+		"scheduleTaskId": 17, "defaultGroup": "home",
+	})
+	s.Handle(api, "set", func(c webapitest.Call) (any, int) {
+		input, ok := c.Params["Input"].(map[string]any)
+		if !ok {
+			return nil, 120
+		}
+		for k, v := range input {
+			if k == "argGroup" {
+				k = "defaultGroup"
+			}
+			st.Set(k, v)
+		}
+		return nil, 0
+	})
+	s.Handle(conf, "set", func(webapitest.Call) (any, int) { return nil, 0 })
+	run(t,
+		r.TestStep{
+			Config: pageConfig(s, "security_advisor", "hour = 4\nchecklist = \"home\""),
+			Check: func(state *terraform.State) error {
+				if n := len(s.Calls(conf, "set")); n != 0 {
+					return fmt.Errorf("%d writes of an unchanged checklist", n)
+				}
+				return wantWrite(s, api, map[string]string{
+					"Input": `{"enableSchedule":true,"hour":4,"minute":0,"scheduleTaskId":17,"weekday":"1"}`,
+				})(state)
+			},
+		},
+		r.TestStep{
+			PreConfig: s.Reset,
+			Config:    pageConfig(s, "security_advisor", "hour = 4\nchecklist = \"company\""),
+			Check: r.ComposeTestCheckFunc(
+				wantWrite(s, api, map[string]string{
+					"Input": `{"argGroup":"company","enableSchedule":true,"hour":4,"minute":0,"scheduleTaskId":17,"weekday":"1"}`,
+				}),
+				wantWrite(s, conf, map[string]string{"group": `"company"`}),
+			),
+		},
+	)
+}
+
+func TestSecurityAdvisorReports(t *testing.T) {
+	const api, page = "SYNO.SecurityAdvisor.Conf", "security_advisor_reports"
+	s := webapitest.New(t)
+	s.Settings(api, "get", "set", map[string]any{
+		"enable_daily_report":   false,
+		"enable_monthly_report": false,
+		"location":              "",
+		"location_exists":       false,
+	})
+	off := "daily_report = false\nmonthly_report = false\nlocation = \"\""
+	run(t,
+		r.TestStep{
+			Config: pageConfig(s, page, off) +
+				"import {\n  to = synology_settings_security_advisor_reports.this\n  id = \"security_advisor_reports\"\n}\n",
+			ConfigPlanChecks: r.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
+				plancheck.ExpectResourceAction(
+					"synology_settings_security_advisor_reports.this",
+					plancheck.ResourceActionNoop,
+				),
+			}},
+		},
+		r.TestStep{
+			Config:      pageConfig(s, page, "daily_report = true\nlocation = \"\""),
+			ExpectError: regexp.MustCompile("location cannot be empty"),
+		},
+		r.TestStep{
+			Config:      pageConfig(s, page, `location = "/reports"`),
+			ExpectError: regexp.MustCompile("starts with a slash"),
+		},
+		r.TestStep{
+			Config: pageConfig(
+				s,
+				page,
+				"daily_report = true\nmonthly_report = false\nlocation = \"reports/security\"",
+			),
+			Check: wantWrite(s, api, map[string]string{
+				"enable_daily_report": "true", "location": `"reports/security"`,
+			}),
+		},
+	)
+}
+
 func TestAutoBlock_SendsWhetherBlocksExpire(t *testing.T) {
 	const api = "SYNO.Core.Security.AutoBlock"
 	s := webapitest.New(t)

@@ -1,0 +1,73 @@
+{
+  "api": "SYNO.Core.AppPortal",
+  "method": "get",
+  "version": 2,
+  "params": {
+    "additional": [
+      "default_setting"
+    ],
+    "id": "SYNO.SDS.App.FileStation3.Instance"
+  },
+  "dsm": "DSM 7.4.1-90080 Update 2",
+  "shape": {
+    "types": [
+      "object"
+    ],
+    "keys": {
+      "additional": {
+        "types": [
+          "object"
+        ],
+        "keys": {
+          "default_setting": {
+            "types": [
+              "object"
+            ],
+            "keys": {
+              "alias": {
+                "types": [
+                  "string"
+                ]
+              },
+              "fqdn": {
+                "types": [
+                  "string"
+                ]
+              },
+              "hsts": {
+                "types": [
+                  "bool"
+                ]
+              },
+              "http_port": {
+                "types": [
+                  "number"
+                ]
+              },
+              "https_port": {
+                "types": [
+                  "number"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "display_name": {
+        "types": [
+          "string"
+        ]
+      },
+      "enable_redirect": {
+        "types": [
+          "bool"
+        ]
+      },
+      "id": {
+        "types": [
+          "string"
+        ]
+      }
+    }
+  }
+}

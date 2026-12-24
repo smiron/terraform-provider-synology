@@ -1,0 +1,82 @@
+{
+  "api": "SYNO.Core.User",
+  "method": "get",
+  "version": 1,
+  "params": {
+    "additional": [
+      "description",
+      "email",
+      "expired",
+      "cannot_chg_passwd",
+      "passwd_never_expire",
+      "password_last_change",
+      "is_password_pending"
+    ],
+    "name": "admin"
+  },
+  "dsm": "DSM 7.4.1-90080 Update 2",
+  "shape": {
+    "types": [
+      "object"
+    ],
+    "keys": {
+      "users": {
+        "types": [
+          "array"
+        ],
+        "items": {
+          "types": [
+            "object"
+          ],
+          "keys": {
+            "cannot_chg_passwd": {
+              "types": [
+                "bool"
+              ]
+            },
+            "description": {
+              "types": [
+                "string"
+              ]
+            },
+            "email": {
+              "types": [
+                "string"
+              ]
+            },
+            "expired": {
+              "types": [
+                "string"
+              ]
+            },
+            "is_password_pending": {
+              "types": [
+                "bool"
+              ]
+            },
+            "name": {
+              "types": [
+                "string"
+              ]
+            },
+            "passwd_never_expire": {
+              "types": [
+                "bool"
+              ]
+            },
+            "password_last_change": {
+              "types": [
+                "number"
+              ]
+            },
+            "uid": {
+              "types": [
+                "number"
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

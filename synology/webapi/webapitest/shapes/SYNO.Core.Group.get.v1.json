@@ -1,0 +1,48 @@
+{
+  "api": "SYNO.Core.Group",
+  "method": "get",
+  "version": 1,
+  "params": {
+    "name": "administrators"
+  },
+  "dsm": "DSM 7.4.1-90080 Update 2",
+  "shape": {
+    "types": [
+      "object"
+    ],
+    "keys": {
+      "errors": {
+        "types": [
+          "array"
+        ]
+      },
+      "groups": {
+        "types": [
+          "array"
+        ],
+        "items": {
+          "types": [
+            "object"
+          ],
+          "keys": {
+            "description": {
+              "types": [
+                "string"
+              ]
+            },
+            "gid": {
+              "types": [
+                "number"
+              ]
+            },
+            "name": {
+              "types": [
+                "string"
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}
