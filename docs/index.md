@@ -8,6 +8,40 @@ description: |-
 
 The Synology provider enables Terraform to manage resources on Synology DiskStation Manager (DSM) systems.
 
+It manages shared folders, accounts, permissions, DSM's settings, certificates, containers, virtual machines and more. `synology_api_settings` and `synology_api` reach any DSM API that has no resource of its own.
+
+```terraform
+terraform {
+  required_providers {
+    synology = {
+      source  = "smiron/synology"
+      version = "~> 0.7.0"
+    }
+  }
+}
+
+provider "synology" {
+  host = "https://nas.example.com:5001"
+  user = "terraform"
+  # The password comes from SYNOLOGY_PASSWORD or SYNOLOGY_PASSWORD_FILE.
+}
+
+resource "synology_core_share" "photo" {
+  name        = "photo"
+  volume      = "/volume1"
+  description = "Family photos"
+}
+```
+
+## Guides
+
+- [Getting started](https://smiron.github.io/terraform-provider-synology/guides/getting-started/): connect to a NAS and create a first shared folder
+- [Importing an existing NAS](https://smiron.github.io/terraform-provider-synology/guides/importing-an-existing-nas/): bring what a NAS has under Terraform without changing it
+- [Managing DSM's settings](https://smiron.github.io/terraform-provider-synology/guides/dsm-settings/): Control Panel pages, and any other setting
+- [Keeping secrets out of state](https://smiron.github.io/terraform-provider-synology/guides/secrets/): write-only arguments and the provider's own password
+- [Upgrading to 0.7](https://smiron.github.io/terraform-provider-synology/guides/upgrading-to-0.7/): breaking changes since 0.6, and coming from `synology-community/synology`
+- [Troubleshooting](https://smiron.github.io/terraform-provider-synology/guides/troubleshooting/): what common errors mean
+
 ## Authentication
 
 The provider supports multiple authentication methods, prioritizing explicit configuration over environment variables:
@@ -41,6 +75,17 @@ Set only one of `password` and `password_file`, and only one of `SYNOLOGY_PASSWO
 
 ### With Two-Factor Authentication (OTP)
 
+Give the secret DSM shows when two-factor authentication is set up for the account, the text under the QR code, not a 6-digit code. The provider computes each code from it, so the clocks of the NAS and of the machine Terraform runs on must agree.
+
+```hcl
+provider "synology" {
+  host       = "https://nas.example.com:5001"
+  user       = "terraform"
+  otp_secret = var.synology_otp_secret # or SYNOLOGY_OTP_SECRET
+}
+```
+
+Each sign-in waits for a fresh code. [Session caching](#session-caching) avoids most of them.
 
 ### Using Environment Variables
 
@@ -90,7 +135,7 @@ provider "synology" {
 
 ## Certificate Verification
 
-The provider checks DSM's certificate. By default it must chain to the system's roots and name the host in `host`, as a certificate from a public authority such as Let's Encrypt does. **In version 0.7.0-beta.1 and earlier the provider did not check by default:** a configuration that relied on that now fails to sign in, and needs one of the settings below.
+The provider checks DSM's certificate. By default it must chain to the system's roots and name the host in `host`, as a certificate from a public authority such as Let's Encrypt does. **Before version 0.7.0 the provider did not check by default:** a configuration that relied on that now fails to sign in, and needs one of the settings below.
 
 DSM's own self-signed certificate passes neither check. There are two ways to trust it without turning checks off.
 
@@ -127,7 +172,7 @@ The provider refuses changes that would cut it off from DSM in the middle of an 
 
 ## Importing
 
-Every resource that lives on DSM can be imported, with its ID as each resource's page describes. With Terraform 1.12 or later, an `import` block can also name it by its resource identity, which has one attribute, `id`, holding the same import ID:
+Almost every resource can be imported. The "Import" section of its page gives the form of its ID. With Terraform 1.12 or later, an `import` block can also name it by its resource identity. For all but `synology_container_network`, which uses `name`, that is one attribute, `id`, holding the same import ID:
 
 ```hcl
 import {
@@ -156,18 +201,11 @@ provider "synology" {
 
 `SYNOLOGY_ALLOW_SCRIPT_TASKS` and `SYNOLOGY_ALLOW_ROOT_TASKS` do the same, and accept only `true` or `false`. Without the opt-in, a plan that would create or change a task fails, and so does destroying a task that is set to run on destroy. Reading tasks, planning tasks that do not change, and destroying them need no opt-in.
 
-## Supported Resources
+## Deletion Protection
 
-The provider supports managing:
+Destroying some objects deletes data. These resources therefore refuse to be destroyed while `deletion_protection` is `true`, the default: `synology_core_share`, `synology_core_user`, `synology_core_group`, `synology_core_package`, `synology_core_certificate`, `synology_core_iscsi_lun`, `synology_filestation_folder`, `synology_container_image` and `synology_virtualization_guest`. Set it to `false`, apply, and then destroy.
 
-- **Container Projects**: Docker Compose projects and containers
-- **Virtual Machines**: Virtualization guests and images
-- **File Station**: Files, folders, and ISO images
-- **Core System**: Packages, tasks, and events
-- **Shared Folders and Accounts**: Shared folders, local users, groups, and share permissions
-- **Settings**: A resource for each common page of Control Panel, `synology_settings_<page>`: file services, Terminal and SNMP, security, network, time, updates, hardware and power, with named arguments and readable values
-- **Any Other Setting**: The settings behind any other DSM API, with `synology_api_settings`
-- **Network Configuration**: Network interfaces and settings
+To stop managing an object without deleting it, use a `removed` block with `destroy = false`, or `terraform state rm`.
 
 ## Retries
 
@@ -179,7 +217,7 @@ A request that changes DSM is never sent again once DSM may have received it. If
 
 ## Notes
 
-- The provider requires DSM 7.0 or later
+- The provider requires DSM 7. It is tested against DSM 7.4.1
 - Some resources require specific DSM packages to be installed
 - Two-factor authentication requires a valid RFC 4648 base32 TOTP secret (16-32 characters, A-Z and 2-7)
 - Session caching significantly reduces authentication overhead for repeated operations

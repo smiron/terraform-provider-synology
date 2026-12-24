@@ -7,7 +7,7 @@ description: |-
   DSM API: SYNO.Core.FileServ.SMB, version 3, methods get and set. For a setting this resource does not have, use synology_api_settings with that API.
 ---
 
-# Settings: Smb (Resource)
+# synology_settings_smb (Resource)
 
 The settings of Control Panel > File Services > SMB.
 

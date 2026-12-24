@@ -7,7 +7,7 @@ description: |-
   DSM gives a deleted target's id to the next target it creates, so a target deleted and made again in SAN Manager under the same name can go unnoticed.
 ---
 
-# Core: Iscsi Target (Resource)
+# synology_core_iscsi_target (Resource)
 
 An iSCSI target (SAN Manager > iSCSI), with its CHAP authentication and the LUNs it presents.
 

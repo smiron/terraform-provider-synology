@@ -7,7 +7,7 @@ description: |-
   The users group cannot be managed: DSM puts every local user in it. The account the provider signs in with is never removed from administrators. Destroying the resource leaves the group's members as they are.
 ---
 
-# Core: Group Members (Resource)
+# synology_core_group_members (Resource)
 
 The complete set of a local group's members (Control Panel > User & Group > Group > Edit > Members).
 

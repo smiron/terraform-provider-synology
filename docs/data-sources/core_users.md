@@ -5,7 +5,7 @@ description: |-
   Every local user, as Control Panel > User & Group > User lists them, sorted by name.
 ---
 
-# Core: Users (Data Source)
+# synology_core_users (Data Source)
 
 Every local user, as Control Panel > User & Group > User lists them, sorted by name.
 

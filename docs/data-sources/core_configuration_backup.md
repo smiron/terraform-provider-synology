@@ -5,7 +5,7 @@ description: |-
   The state of DSM's automatic configuration backup to a Synology account (Control Panel > Update & Restore > Configuration Backup). Read only: the provider never changes it, and leaves out the account and the password DSM returns with it. A field DSM does not return, such as the times before a first backup, is null.
 ---
 
-# Core: Configuration Backup (Data Source)
+# synology_core_configuration_backup (Data Source)
 
 The state of DSM's automatic configuration backup to a Synology account (Control Panel > Update & Restore > Configuration Backup). Read only: the provider never changes it, and leaves out the account and the password DSM returns with it. A field DSM does not return, such as the times before a first backup, is null.
 

@@ -5,7 +5,7 @@ description: |-
   Every drive, as Storage Manager > HDD/SSD lists them, sorted by ID. A Virtual DSM has none. A field DSM does not return is null.
 ---
 
-# Core: Storage Disks (Data Source)
+# synology_core_storage_disks (Data Source)
 
 Every drive, as Storage Manager > HDD/SSD lists them, sorted by ID. A Virtual DSM has none. A field DSM does not return is null.
 

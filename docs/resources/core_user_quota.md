@@ -6,7 +6,7 @@ description: |-
   Creating refuses a quota DSM already has: import it instead. Destroying removes the quota (DSM's 0, no limit). admin and the account the provider signs in with are refused, as DSM's dialog offers no quota for administrators.
 ---
 
-# Core: User Quota (Resource)
+# synology_core_user_quota (Resource)
 
 The quota of one local user on one shared folder (Control Panel > User > Edit > Quota), on a volume with shared-folder quotas, such as a Btrfs volume.
 

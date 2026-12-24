@@ -7,7 +7,7 @@ description: |-
   One managed link per path: creating refuses a path that already has a File Station link. Import it instead.Everything but the path changes in place. Account protection that leaves out every user, or every group, that DSM's link lists makes a new link, with a new URL: DSM keeps an account list an edit sends empty.DSM never shows the password. It is sent on create, when password_wo_version changes, and when the link becomes password-protected again.A link whose file or folder is moved or renamed outside Terraform reads as broken.Destroying deletes the link; the file or folder stays.
 ---
 
-# Filestation: Sharing Link (Resource)
+# synology_filestation_sharing_link (Resource)
 
 A File Station sharing link to a file or folder (File Station > Sharing > Share).
 

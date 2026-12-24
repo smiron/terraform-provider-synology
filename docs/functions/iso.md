@@ -8,9 +8,18 @@ description: |-
 
 # function: iso
 
-This function creates an ISO file from user data.
+Builds an ISO image from the given files and returns its bytes as a string. Terraform strings hold text, so use `isobase64` when the image goes into a file or another resource.
 
+## Example Usage
 
+```terraform
+output "iso" {
+  value = provider::synology::iso("cidata", {
+    "user-data" = "#cloud-config"
+    "meta-data" = "instance-id: vm1"
+  })
+}
+```
 
 ## Signature
 

@@ -6,7 +6,7 @@ description: |-
   A LUN holds an initiator's data, so deletion_protection defaults to true, and a LUN a target still presents is never deleted, although DSM would delete it: remove it from the target's lun_uuids first. A LUN only grows: shrinking it, renaming it and moving it to another volume are refused, since each would mean deleting it and its data. Creating refuses a name DSM already has: import that LUN instead. Destroying deletes the LUN and its data. Present it to initiators with synology_core_iscsi_target.
 ---
 
-# Core: Iscsi Lun (Resource)
+# synology_core_iscsi_lun (Resource)
 
 An iSCSI LUN (SAN Manager > LUN). The resource creates thin-provisioned LUNs (DSM's type `BLUN`) on a Btrfs volume, the kind SAN Manager's wizard makes there; an imported LUN of another kind can be managed too.
 

@@ -7,7 +7,7 @@ description: |-
   DSM API: SYNO.Core.Security.AutoBlock, version 1, methods get and set. For a setting this resource does not have, use synology_api_settings with that API.
 ---
 
-# Settings: Auto Block (Resource)
+# synology_settings_auto_block (Resource)
 
 The settings of Control Panel > Security > Protection > Auto Block. Its allow and block lists are not managed here.
 

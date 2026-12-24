@@ -7,7 +7,7 @@ description: |-
   Administrators can reach every shared folder through the administrators group, whose permission is managed like any other group's.
 ---
 
-# Core: Share Permission (Resource)
+# synology_core_share_permission (Resource)
 
 The permission one local user or group has on a shared folder (the Permissions tab of a shared folder).
 

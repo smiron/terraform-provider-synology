@@ -7,7 +7,7 @@ description: |-
   DSM API: SYNO.Core.OTP.EnforcePolicy, version 1, methods get and set. For a setting this resource does not have, use synology_api_settings with that API.
 ---
 
-# Settings: Two Factor (Resource)
+# synology_settings_two_factor (Resource)
 
 The settings of Control Panel > Security > Account > 2-Factor Authentication. Which users must sign in with 2-factor authentication. The users and groups of `custom` are not managed here.
 

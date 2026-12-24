@@ -7,7 +7,7 @@ description: |-
   Destroying the resource only removes it from Terraform: DSM keeps indexing the folders.
 ---
 
-# Core: Media Index Folders (Resource)
+# synology_core_media_index_folders (Resource)
 
 The folders the Indexing Service indexes for photo, music and video applications (Control Panel > Indexing Service > Indexed Folder).
 

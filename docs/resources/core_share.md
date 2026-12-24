@@ -8,7 +8,7 @@ description: |-
   The resource does not create encrypted shared folders, move a shared folder to another volume, or manage who may access it (see synology_core_share_permission).
 ---
 
-# Core: Share (Resource)
+# synology_core_share (Resource)
 
 A shared folder (Control Panel > Shared Folder).
 

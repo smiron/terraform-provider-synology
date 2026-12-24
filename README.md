@@ -1,110 +1,87 @@
-# Terraform Synology Provider - Developer Guide
+# Terraform Provider for Synology DSM
 
-[![GitHub release](https://img.shields.io/github/release/synology-community/terraform-provider-synology.svg)](https://github.com/synology-community/terraform-provider-synology/releases)
-[![License](https://img.shields.io/github/license/synology-community/terraform-provider-synology)](https://github.com/synology-community/terraform-provider-synology/blob/main/LICENSE)
-[![Go Report Card](https://goreportcard.com/badge/github.com/synology-community/terraform-provider-synology)](https://goreportcard.com/report/github.com/synology-community/terraform-provider-synology)
+[![Release](https://img.shields.io/github/v/release/smiron/terraform-provider-synology)](https://github.com/smiron/terraform-provider-synology/releases)
+[![Tests](https://github.com/smiron/terraform-provider-synology/actions/workflows/ci.yaml/badge.svg?branch=main)](https://github.com/smiron/terraform-provider-synology/actions/workflows/ci.yaml)
+[![License](https://img.shields.io/github/license/smiron/terraform-provider-synology)](LICENSE)
 
-A Terraform provider for managing [Synology NAS](https://www.synology.com/dsm/solution/what-is-nas/for-home) servers through the Synology DSM API. Built with [Terraform Plugin Framework](https://developer.hashicorp.com/terraform/plugin/framework) and the [go-synology](https://github.com/synology-community/go-synology) API client.
+Manage a [Synology NAS](https://www.synology.com/) with Terraform: shared folders, accounts, permissions, DSM's settings, certificates, containers, virtual machines and more.
 
-> **For usage documentation**, see the [Terraform Registry documentation](https://registry.terraform.io/providers/synology-community/synology/latest/docs) or browse [examples/](./examples).
+**[Documentation](https://smiron.github.io/terraform-provider-synology/)** · **[Terraform Registry](https://registry.terraform.io/providers/smiron/synology/latest)** · **[Releases](https://github.com/smiron/terraform-provider-synology/releases)** · **[Examples](./examples)**
 
-## Features
-
-- **Core Management**: Package installation, package feeds, task scheduler, events
-- **Shared Folders and Accounts**: Shared folders, local users, groups, share permissions
-- **Settings**: A resource for each of 40 common pages of DSM's settings (`synology_settings_<page>`), and one for the settings behind any other DSM API (`synology_api_settings`)
-- **Container Management**: Docker Compose projects with full service configuration
-- **File Station**: File operations and cloud-init ISO generation
-- **Virtualization**: Virtual machine lifecycle management
-- **Generic API**: Direct access to any Synology DSM API endpoint, as a resource that calls once and a data source that reads on every plan
-
-### Architecture
-
-```mermaid
-graph TB
-    A[Terraform Provider] --> B[Plugin Framework]
-    A --> C[go-synology Client]
-    
-    B --> B1[Resources]
-    B --> B2[Data Sources]
-    B --> B3[Functions]
-    
-    C --> C1[Core API]
-    C --> C2[Docker API]
-    C --> C3[FileStation API]
-    C --> C4[Virtualization API]
-    
-    C1 --> D[Synology DSM]
-    C2 --> D
-    C3 --> D
-    C4 --> D
-    
-    style A fill:#e1f5fe
-    style B fill:#f3e5f5
-    style C fill:#e8f5e8
-    style D fill:#fff3e0
-```
+This is a fork of [synology-community/terraform-provider-synology](https://github.com/synology-community/terraform-provider-synology), published as `smiron/synology`.
 
 ## Quick Start
-
-### For Users
-
-See the [Provider Documentation](https://registry.terraform.io/providers/synology-community/synology/latest/docs) for usage examples and configuration.
-
-**Quick Example:**
 
 ```hcl
 terraform {
   required_providers {
     synology = {
-      source  = "synology-community/synology"
-      version = "~> 1.0"
+      source  = "smiron/synology"
+      version = "~> 0.7.0"
     }
   }
 }
 
 provider "synology" {
-  host     = "your-synology.local:5001"
-  user     = "admin"
-  password = var.synology_password
+  host = "https://nas.example.com:5001"
+  user = "terraform"
+  # The password comes from SYNOLOGY_PASSWORD or SYNOLOGY_PASSWORD_FILE.
 }
 
-resource "synology_container_project" "app" {
-  name = "my-app"
-  
-  services = {
-    web = {
-      image = "nginx:latest"
-      ports = [{ target = 80, published = "8080" }]
-    }
-  }
+resource "synology_core_share" "photo" {
+  name        = "photo"
+  volume      = "/volume1"
+  description = "Family photos"
 }
 ```
 
-### For Developers
+DSM's certificate is checked. For DSM's self-signed certificate, see [Certificate Verification](https://smiron.github.io/terraform-provider-synology/#certificate-verification).
 
-#### Prerequisites
+## Guides
 
-- [Go 1.21+](https://golang.org/doc/install)
+- [Getting started](https://smiron.github.io/terraform-provider-synology/guides/getting-started/): connect to a NAS and create a first shared folder
+- [Importing an existing NAS](https://smiron.github.io/terraform-provider-synology/guides/importing-an-existing-nas/): bring what a NAS has under Terraform without changing it
+- [Managing DSM's settings](https://smiron.github.io/terraform-provider-synology/guides/dsm-settings/): Control Panel pages, and any other setting
+- [Keeping secrets out of state](https://smiron.github.io/terraform-provider-synology/guides/secrets/): write-only arguments and the provider's own password
+- [Upgrading to 0.7](https://smiron.github.io/terraform-provider-synology/guides/upgrading-to-0.7/): breaking changes since 0.6, and coming from `synology-community/synology`
+- [Troubleshooting](https://smiron.github.io/terraform-provider-synology/guides/troubleshooting/): what common errors mean
+
+## What It Manages
+
+- **Shared folders and accounts:** shared folders, users, groups, members, permissions, Windows ACLs, NFS rules, quotas
+- **DSM's settings:** a `synology_settings_<page>` resource for each of 56 pages, and `synology_api_settings` for the settings behind any other DSM API
+- **Certificates and web access:** certificates and their bindings, reverse proxy rules, access control profiles
+- **Storage:** iSCSI LUNs and targets, volume maintenance schedules
+- **Containers:** Docker Compose projects, networks, images, registries
+- **File Station:** files, folders, sharing links, ISO images, cloud-init images
+- **Virtual machines:** guests and images of Virtual Machine Manager
+- **Packages and tasks:** packages, package feeds, scheduled and triggered tasks
+- **Any DSM API:** `synology_api`, as a resource that calls once and a data source that reads on every plan
+
+## Development
+
+### Prerequisites
+
+- [Go](https://golang.org/doc/install), the version in `go.mod` or later
 - [Terraform 1.5+](https://www.terraform.io/downloads)
 - A Synology NAS with a test DSM on it (for acceptance tests, see below)
 - Make (optional, for convenience commands)
 
-#### Building
+### Building
 
 ```bash
 # Clone the repository
-git clone https://github.com/synology-community/terraform-provider-synology.git
+git clone https://github.com/smiron/terraform-provider-synology.git
 cd terraform-provider-synology
 
 # Build the provider
 go build .
 
-# Install locally for testing
-make install
+# Install it into $GOPATH/bin
+make build
 ```
 
-#### Running Tests
+### Running Tests
 
 **Unit Tests:**
 
@@ -166,8 +143,6 @@ docker logs dsm-test
 docker volume prune
 ```
 
-## Development
-
 ### Project Structure
 
 ```
@@ -186,7 +161,9 @@ terraform-provider-synology/
 │   ├── util/                  # Shared utilities
 │   └── acctest/               # Acceptance test helpers
 ├── examples/                  # Usage examples
-├── docs/                      # Generated documentation
+├── templates/                 # Sources of docs/: the front page, the guides, page layouts
+├── docs/                      # Generated documentation: do not edit it by hand
+├── website/                   # What turns docs/ into the documentation site
 ├── docker-compose.yaml        # Test infrastructure
 └── .github/
     └── instructions/          # Copilot development guides
@@ -340,23 +317,30 @@ test(core): add acceptance tests for package resource
 
 ## Documentation
 
-### For Users
+`docs/` is generated. It is what the Terraform Registry shows, and what the [documentation site](https://smiron.github.io/terraform-provider-synology/) is built from. To change it, change its source and run `go generate ./...`:
 
-- [Provider Documentation](https://registry.terraform.io/providers/synology-community/synology/latest/docs) - Complete usage guide
-- [Resource Examples](./examples/resources) - Example configurations for each resource
-- [Data Source Examples](./examples/data-sources) - Example data source usage
+| To change | Edit |
+| --- | --- |
+| An argument's or a resource's description | the schema, in `synology/provider/` |
+| An example | `examples/resources/<name>/resource.tf`, `examples/data-sources/<name>/data-source.tf`, `examples/functions/<name>/function.tf` |
+| An import command | `examples/resources/<name>/import.sh` |
+| The front page | `templates/index.md.tmpl` |
+| A guide | `templates/guides/` |
 
-### For Developers
+To see the site locally, with [uv](https://docs.astral.sh/uv/) installed:
 
-- [Synology API Documentation](https://global.download.synology.com/download/Document/Software/DeveloperGuide/) - Official API docs
-- [Terraform Plugin Framework](https://developer.hashicorp.com/terraform/plugin/framework) - Framework documentation
-- [go-synology Client](https://github.com/synology-community/go-synology) - API client library
+```bash
+make site-serve   # http://127.0.0.1:8000
+```
 
-### API Reference Links
+A push to `main` publishes the site (`.github/workflows/pages.yaml`).
 
+### References
+
+- [Terraform Plugin Framework](https://developer.hashicorp.com/terraform/plugin/framework)
+- [go-synology](https://github.com/synology-community/go-synology), the API client
 - [Virtual Machine Manager API](https://global.download.synology.com/download/Document/Software/DeveloperGuide/Package/Virtualization/All/enu/Synology_Virtual_Machine_Manager_API_Guide.pdf)
 - [File Station API](https://global.download.synology.com/download/Document/Software/DeveloperGuide/Package/FileStation/All/enu/Synology_File_Station_API_Guide.pdf)
-- [Download Station API](https://global.download.synology.com/download/Document/Software/DeveloperGuide/Package/DownloadStation/All/enu/Synology_Download_Station_Web_API.pdf)
 
 ## Required Permissions
 
@@ -375,19 +359,7 @@ test(core): add acceptance tests for package resource
 
 ## Troubleshooting
 
-### Provider Issues
-
-**Authentication failures:**
-
-- Verify host, username, and password are correct
-- Check if 2FA is enabled (provide `otp_secret` if using TOTP)
-- Ensure account has necessary permissions for the operations
-
-**Connection errors:**
-
-- Verify DSM is accessible at the configured host
-- Check SSL certificate validation (`skip_cert_check = true` for self-signed certs)
-- Confirm firewall rules allow connections on the specified port
+For errors in plans and applies, see the [troubleshooting guide](https://smiron.github.io/terraform-provider-synology/guides/troubleshooting/).
 
 ### Test Issues
 
@@ -411,12 +383,7 @@ test(core): add acceptance tests for package resource
 
 ## Release Process
 
-1. Update `CHANGELOG.md` with changes
-1. Create release branch: `git checkout -b release/v1.x.x`
-1. Update version in relevant files
-1. Tag release: `git tag v1.x.x`
-1. Push tag: `git push origin v1.x.x`
-1. GitHub Actions will build and publish to Terraform Registry
+A `v*` tag builds and signs a **draft** release, which the Terraform Registry sees only after it is published. [CLAUDE.md](CLAUDE.md) lists every step.
 
 ## License
 
@@ -424,19 +391,14 @@ Mozilla Public License 2.0 - see [LICENSE](LICENSE) for details.
 
 ## Support
 
-- 🐛 [Report Issues](https://github.com/synology-community/terraform-provider-synology/issues)
-- 💬 [Discussions](https://github.com/synology-community/terraform-provider-synology/discussions)
-- 📖 [Documentation](https://registry.terraform.io/providers/synology-community/synology/latest/docs)
-- 🔍 [Search Existing Issues](https://github.com/synology-community/terraform-provider-synology/issues?q=is%3Aissue)
+- [Documentation](https://smiron.github.io/terraform-provider-synology/)
+- [Issues](https://github.com/smiron/terraform-provider-synology/issues)
 
 ## Acknowledgments
 
+- Forked from [synology-community/terraform-provider-synology](https://github.com/synology-community/terraform-provider-synology)
 - Built with [Terraform Plugin Framework](https://developer.hashicorp.com/terraform/plugin/framework)
 - API client: [go-synology](https://github.com/synology-community/go-synology)
 - Token caching: [99designs/keyring](https://github.com/99designs/keyring)
 - Testing: [testcontainers-go](https://testcontainers.com/)
 - Virtual DSM: [vdsm/virtual-dsm](https://github.com/vdsm/virtual-dsm)
-
-______________________________________________________________________
-
-**Made with ❤️ by the Synology Community**

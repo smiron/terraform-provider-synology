@@ -21,4 +21,12 @@ lint:
 	go vet ./...
 	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest run ./...
 
-.PHONY: build generate test testacc lint
+SITE = uv run --no-project --with-requirements website/requirements.txt mkdocs
+
+site:
+	$(SITE) build --strict
+
+site-serve:
+	$(SITE) serve
+
+.PHONY: build generate test testacc lint site site-serve

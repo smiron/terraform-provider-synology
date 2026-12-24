@@ -5,7 +5,7 @@ description: |-
   DSM's network interfaces, as Control Panel > Network > Network Interface lists them (Ethernet ports, bonds, PPPoE), sorted by name. A field DSM does not return is null.
 ---
 
-# Core: Network Interfaces (Data Source)
+# synology_core_network_interfaces (Data Source)
 
 DSM's network interfaces, as Control Panel > Network > Network Interface lists them (Ethernet ports, bonds, PPPoE), sorted by name. A field DSM does not return is null.
 

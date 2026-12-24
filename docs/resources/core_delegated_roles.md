@@ -7,7 +7,7 @@ description: |-
   DSM drops the roles of a deleted user or group, so the resource keeps the principal's ID (principal_id): when the name comes back with another ID, the old roles are forgotten and the next plan creates them again.
 ---
 
-# Core: Delegated Roles (Resource)
+# synology_core_delegated_roles (Resource)
 
 The delegated administration roles of one local user or group (Control Panel > User & Group > Delegation): limited administrative rights without membership of `administrators`. The resource is authoritative for that principal.
 

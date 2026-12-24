@@ -7,7 +7,7 @@ description: |-
   DSM API: SYNO.Core.Upgrade.Setting, version 4, methods get and set. For a setting this resource does not have, use synology_api_settings with that API.
 ---
 
-# Settings: Dsm Update (Resource)
+# synology_settings_dsm_update (Resource)
 
 The settings of Control Panel > Update & Restore > DSM Update > Update Settings.
 

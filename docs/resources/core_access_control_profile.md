@@ -6,7 +6,7 @@ description: |-
   DSM goes through the rules in order and uses the first that matches. The profile cannot be destroyed while a reverse proxy rule or an application uses it.
 ---
 
-# Core: Access Control Profile (Resource)
+# synology_core_access_control_profile (Resource)
 
 An access control profile (Control Panel > Login Portal > Advanced > Access Control Profile), which limits who may reach a reverse proxy rule or an application's alias.
 

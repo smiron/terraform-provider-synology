@@ -7,7 +7,7 @@ description: |-
   Destroying the resource only removes it from Terraform: DSM keeps what it has then.
 ---
 
-# Core: Smb Dfs Links (Resource)
+# synology_core_smb_dfs_links (Resource)
 
 The complete set of SMB DFS links (Control Panel > File Services > SMB > Advanced Settings > Others > DFS): each makes a folder of this NAS refer SMB clients to a shared folder on another server. Clients follow the links only while DFS is enabled in the SMB settings. DSM's own page creates links only while DSM is joined to a domain or LDAP directory; DSM's API takes them without. DSM does not check that the remote shared folder exists.
 

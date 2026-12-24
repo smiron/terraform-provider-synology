@@ -7,7 +7,7 @@ description: |-
   Destroying the resource leaves the limit disabled with every rate 0 and DSM's default schedule: DSM cannot return a limit to never set. DSM drops the limits of a deleted user or group, so the resource keeps the principal's ID (principal_id).
 ---
 
-# Core: Speed Limit (Resource)
+# synology_core_speed_limit (Resource)
 
 The speed limit of one local user or group for one file service (Control Panel > User & Group > edit > Speed Limit). A limit applies only while the service's own speed-limit switch is on (`synology_core_speed_limit_service`); the apply warns while it is off.
 

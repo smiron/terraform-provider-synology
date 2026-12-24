@@ -7,35 +7,9 @@ description: |-
   A guest is never replaced, and never powered off to change it. The name, description and autostart change in place. The CPUs, the memory and the serial console can only change while the guest is off: the plan warns, and the apply fails without changing anything, while it runs. Shut the guest down and apply again; with run = true it is then started. A change to the disks, the networks, the storage or the type is an error: make it in Virtual Machine Manager, then update the configuration.
   Destroying a guest deletes its disks, and powers it off first. It is refused while deletion_protection is true, the default.
   A Virtual DSM (type = "vdsm") cannot be created here. Create it in Virtual Machine Manager and import it.
-  Example Usage
-  
-  resource "synology_virtualization_guest" "ubuntu_vm" {
-    name         = "ubuntu-server"
-    storage_name = "default"
-    
-    vcpu_num  = 2
-    vram_size = 2048
-    
-    network {
-      name = "default"
-    }
-    
-    disk {
-      size = 20000  # 20GB
-    }
-    
-    iso {
-      image_id = synology_virtualization_image.ubuntu_iso.id
-      boot     = true
-    }
-    
-    run = true
-  }
-  
-  See examples/resources/synology_virtualization_guest https://github.com/synology-community/terraform-provider-synology/tree/main/examples/resources/synology_virtualization_guest for more examples.
 ---
 
-# Virtualization: Guest (Resource)
+# synology_virtualization_guest (Resource)
 
 Manages virtual machines on Synology Virtual Machine Manager.
 
@@ -49,50 +23,28 @@ A Virtual DSM (`type = "vdsm"`) cannot be created here. Create it in Virtual Mac
 
 ## Example Usage
 
-```hcl
-resource "synology_virtualization_guest" "ubuntu_vm" {
-  name         = "ubuntu-server"
+```terraform
+resource "synology_virtualization_guest" "ubuntu" {
+  name         = "ubuntu"
   storage_name = "default"
-  
+
   vcpu_num  = 2
-  vram_size = 2048
-  
+  vram_size = 4096 # MB
+
   network {
     name = "default"
   }
-  
+
   disk {
-    size = 20000  # 20GB
+    size = 20000 # MB
   }
-  
+
   iso {
-    image_id = synology_virtualization_image.ubuntu_iso.id
+    image_id = synology_virtualization_image.ubuntu.id
     boot     = true
   }
-  
+
   run = true
-}
-```
-
-See [examples/resources/synology_virtualization_guest](https://github.com/synology-community/terraform-provider-synology/tree/main/examples/resources/synology_virtualization_guest) for more examples.
-
-## Example Usage
-
-```terraform
-resource "synology_virtualization_guest" "foo" {
-  name         = "testvm"
-  storage_name = "default"
-
-  vcpu_num  = 4
-  vram_size = 4096
-
-  network {
-    name = "default"
-  }
-
-  disk {
-    size = 20000
-  }
 }
 
 # A Virtual DSM made in Virtual Machine Manager: import it by its name.

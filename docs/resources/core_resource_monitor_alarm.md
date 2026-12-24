@@ -6,7 +6,7 @@ description: |-
   Rules have no name: DSM keeps one rule for each metric and severity and refuses a second, and so does this resource. Import the existing rule instead, by its ID. Rules on services, iSCSI LUNs and volumes are not managed. Destroying the resource deletes the rule.
 ---
 
-# Core: Resource Monitor Alarm (Resource)
+# synology_core_resource_monitor_alarm (Resource)
 
 A Resource Monitor alarm rule on a system resource (Resource Monitor > Settings > Alarm Rules): DSM notifies when the resource stays above the threshold.
 

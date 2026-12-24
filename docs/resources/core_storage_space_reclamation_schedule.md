@@ -6,7 +6,7 @@ description: |-
   Destroying the resource only removes it from Terraform: DSM keeps what it has then.
 ---
 
-# Core: Storage Space Reclamation Schedule (Resource)
+# synology_core_storage_space_reclamation_schedule (Resource)
 
 When DSM reclaims the space of deleted files and snapshots on Btrfs volumes (Storage Manager > Storage > Global Settings > Space Reclamation Schedule). DSM's default is any time. An attribute left unset keeps DSM's value.
 

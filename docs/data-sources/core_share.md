@@ -5,7 +5,7 @@ description: |-
   One shared folder, as Control Panel > Shared Folder shows it. Reading a shared folder DSM does not have is an error.
 ---
 
-# Core: Share (Data Source)
+# synology_core_share (Data Source)
 
 One shared folder, as Control Panel > Shared Folder shows it. Reading a shared folder DSM does not have is an error.
 

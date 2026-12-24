@@ -88,37 +88,7 @@ Create and configure virtual machines with custom CPU, memory, disk, and network
 
 **Destroying a guest deletes its disks**, and powers it off first. It is refused while ` + "`deletion_protection`" + ` is ` + "`true`" + `, the default.
 
-A Virtual DSM (` + "`type = \"vdsm\"`" + `) cannot be created here. Create it in Virtual Machine Manager and import it.
-
-## Example Usage
-
-` + "```hcl" + `
-resource "synology_virtualization_guest" "ubuntu_vm" {
-  name         = "ubuntu-server"
-  storage_name = "default"
-  
-  vcpu_num  = 2
-  vram_size = 2048
-  
-  network {
-    name = "default"
-  }
-  
-  disk {
-    size = 20000  # 20GB
-  }
-  
-  iso {
-    image_id = synology_virtualization_image.ubuntu_iso.id
-    boot     = true
-  }
-  
-  run = true
-}
-` + "```" + `
-
-See [examples/resources/synology_virtualization_guest](https://github.com/synology-community/terraform-provider-synology/tree/main/examples/resources/synology_virtualization_guest) for more examples.
-`,
+A Virtual DSM (` + "`type = \"vdsm\"`" + `) cannot be created here. Create it in Virtual Machine Manager and import it.`,
 
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{

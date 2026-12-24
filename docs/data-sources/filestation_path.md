@@ -5,7 +5,7 @@ description: |-
   A file or folder in File Station: whether it exists, what it is, its owner, mode and times. A path DSM does not have reads exists = false with every other attribute null, so a configuration can branch on it; so does a path under a shared folder that is missing or not mounted. Nothing is written to DSM.
 ---
 
-# Filestation: Path (Data Source)
+# synology_filestation_path (Data Source)
 
 A file or folder in File Station: whether it exists, what it is, its owner, mode and times. A path DSM does not have reads `exists = false` with every other attribute null, so a configuration can branch on it; so does a path under a shared folder that is missing or not mounted. Nothing is written to DSM.
 

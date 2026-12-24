@@ -6,7 +6,7 @@ description: |-
   The mount point must be an existing, empty folder that is not a mount point already: create it with synology_filestation_folder for example. Mounting needs ISO mounts allowed in File Station's settings (on by default).A mount DSM lists as failed (at boot, with nothing mounted) is dropped from state, so the next apply mounts the image again.Every change mounts again. Destroying unmounts the image and leaves the folder and the image.
 ---
 
-# Filestation: Iso Mount (Resource)
+# synology_filestation_iso_mount (Resource)
 
 An ISO image mounted on a folder (File Station > Tools > Mount Virtual Drive), read-only.
 

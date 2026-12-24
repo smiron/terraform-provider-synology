@@ -7,7 +7,7 @@ description: |-
   A new shared folder gives administrators read and write access: list it in groups to keep that. A permission set in DSM with custom rights is left as it is: it is not in users or groups, and listing that user or group is refused until its permission is changed in DSM to a plain one. Destroying the resource leaves the permissions as they are.
 ---
 
-# Core: Share Permissions (Resource)
+# synology_core_share_permissions (Resource)
 
 The complete set of permissions local users and groups have on a shared folder (the Permissions tab of a shared folder).
 

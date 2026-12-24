@@ -9,7 +9,7 @@ description: |-
   The account the provider signs in with is never deleted, renamed, disabled, given an expiry date or a new password, or removed from administrators: the provider could not sign in or manage DSM afterwards.
 ---
 
-# Core: User (Resource)
+# synology_core_user (Resource)
 
 A local user (Control Panel > User & Group).
 

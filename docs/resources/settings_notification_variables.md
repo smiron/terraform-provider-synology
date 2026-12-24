@@ -7,7 +7,7 @@ description: |-
   DSM API: SYNO.Core.Notification.Advance.Variables, version 1, methods get and set. For a setting this resource does not have, use synology_api_settings with that API.
 ---
 
-# Settings: Notification Variables (Resource)
+# synology_settings_notification_variables (Resource)
 
 The settings of Control Panel > Notification > Advanced > Variables. The values DSM puts into its notification messages. E-mail delivery is `synology_core_notification_mail`.
 

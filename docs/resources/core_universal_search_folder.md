@@ -6,7 +6,7 @@ description: |-
   Creating an entry for a folder Universal Search already indexes is refused: import it instead, by its path. Destroying the resource stops indexing the folder and leaves its files.
 ---
 
-# Core: Universal Search Folder (Resource)
+# synology_core_universal_search_folder (Resource)
 
 A folder Universal Search indexes (Universal Search > Settings > Indexed Folder List). DSM indexes every file's name and properties, and the content of the kinds of file turned on here. It needs the Universal Search package.
 

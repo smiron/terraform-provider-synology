@@ -5,7 +5,7 @@ description: |-
   Every storage pool, as Storage Manager lists them, sorted by ID. A Virtual DSM, whose storage is a virtual disk, has none. A field DSM does not return is null.
 ---
 
-# Core: Storage Pools (Data Source)
+# synology_core_storage_pools (Data Source)
 
 Every storage pool, as Storage Manager lists them, sorted by ID. A Virtual DSM, whose storage is a virtual disk, has none. A field DSM does not return is null.
 

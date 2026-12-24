@@ -241,7 +241,7 @@ func (d *GuestDataSource) Schema(
 				Computed:            true,
 			},
 			"autorun": schema.Int64Attribute{
-				MarkdownDescription: "Hostname of Synology station.",
+				MarkdownDescription: "What the guest does when the NAS starts, as DSM's number for it.",
 				Computed:            true,
 			},
 			"vcpu_num": schema.Int64Attribute{

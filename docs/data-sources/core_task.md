@@ -5,7 +5,7 @@ description: |-
   One scheduled task (Control Panel > Task Scheduler), by its ID. Reading needs no opt-in; running a task does (see the synology_core_task_run action). Reading a task DSM does not have is an error.
 ---
 
-# Core: Task (Data Source)
+# synology_core_task (Data Source)
 
 One scheduled task (Control Panel > Task Scheduler), by its ID. Reading needs no opt-in; running a task does (see the `synology_core_task_run` action). Reading a task DSM does not have is an error.
 

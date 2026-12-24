@@ -6,7 +6,7 @@ description: |-
   One per service and NAS: the ID is the service. A setting left unset is not managed: Terraform shows what DSM has and never changes it. Destroying the resource leaves DSM's settings as they are.
 ---
 
-# Core: Speed Limit Service (Resource)
+# synology_core_speed_limit_service (Resource)
 
 The speed-limit switch of one file service, which DSM keeps once per service (for FTP: Control Panel > File Services > FTP > General > Speed Limit). The limits of `synology_core_speed_limit` apply only while it is `enabled`, or as `schedule` sets while it is `scheduled`.
 

@@ -6,7 +6,7 @@ description: |-
   Creating refuses an image DSM already has: import it instead, by repository:tag.A tag can move to a newer image: a refresh shows the new image_id, and a change of pull_triggers pulls the tag again.Pulls never send registry credentials: a registry that needs a sign-in is set up as Container Manager's active registry, with synology_container_registry for example.A pull may take up to 30 minutes before the apply gives up; the pull itself goes on in DSM.Destroying removes the tag, and the image with its last tag. It is refused while deletion_protection is on, and while a container uses the image.DSM deletes the images a Container Manager project used when it deletes the project; the next plan then pulls the image again.
 ---
 
-# Container: Image (Resource)
+# synology_container_image (Resource)
 
 A Docker image that Container Manager pulls from its active registry (Container Manager > Image), by repository and tag.
 

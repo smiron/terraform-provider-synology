@@ -16,7 +16,7 @@ Performs an operation on a Synology Docker container, allowing start, stop, or r
 terraform {
   required_providers {
     synology = {
-      source = "synology-community/synology"
+      source = "smiron/synology"
     }
   }
 }

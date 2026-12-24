@@ -5,7 +5,7 @@ description: |-
   What DSM reports about itself in Control Panel > Info Center: its model, DSM version, serial number, time zone and hardware. Values that change on every read, such as the uptime and the clock, are left out. A field DSM does not return is null.
 ---
 
-# Core: System Info (Data Source)
+# synology_core_system_info (Data Source)
 
 What DSM reports about itself in Control Panel > Info Center: its model, DSM version, serial number, time zone and hardware. Values that change on every read, such as the uptime and the clock, are left out. A field DSM does not return is null.
 

@@ -7,7 +7,7 @@ description: |-
   Creating the resource refuses an address either list already holds: import it instead. Every change replaces the entry. Destroying the resource takes the address off the list.
 ---
 
-# Core: Auto Block Entry (Resource)
+# synology_core_auto_block_entry (Resource)
 
 One address on Auto Block's allow list or block list (Control Panel > Security > Protection > Auto Block > Allow/Block List). An address on the allow list is never blocked; one on the block list is refused.
 

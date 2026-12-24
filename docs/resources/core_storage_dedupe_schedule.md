@@ -6,7 +6,7 @@ description: |-
   Destroying the resource only removes it from Terraform: DSM keeps what it has then.
 ---
 
-# Core: Storage Dedupe Schedule (Resource)
+# synology_core_storage_dedupe_schedule (Resource)
 
 The hours in which DSM runs scheduled data deduplication on Btrfs volumes (Storage Manager > Volume > Settings > Data Deduplication > Schedule). DSM's default is the whole weekend and weekday nights. The schedule applies to the volumes whose scheduled deduplication is on; that switch, one per volume, is not managed here.
 

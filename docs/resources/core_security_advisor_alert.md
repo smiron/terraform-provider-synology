@@ -6,7 +6,7 @@ description: |-
   The check always exists, so nothing is created or deleted: a threshold left out is not managed, and destroying the resource leaves DSM's thresholds as they are. The thresholds are read from the check list of the baseline in force (Security Advisor > Advanced).
 ---
 
-# Core: Security Advisor Alert (Resource)
+# synology_core_security_advisor_alert (Resource)
 
 The thresholds of one of Security Advisor's real-time checks (Security Advisor > Advanced > Checklist), such as the brute-force check (analyzer `brute_force_attack`, label `BruteForceAttack`), which alerts after `thresh_fails` failed sign-ins within `thresh_minutes` minutes.
 

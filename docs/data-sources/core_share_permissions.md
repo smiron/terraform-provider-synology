@@ -5,7 +5,7 @@ description: |-
   The permissions local users and groups have on one shared folder (Control Panel > Shared Folder > Edit > Permissions). A user or group with no permission of its own, which has only what its groups give it, is left out. Reading a shared folder DSM does not have is an error.
 ---
 
-# Core: Share Permissions (Data Source)
+# synology_core_share_permissions (Data Source)
 
 The permissions local users and groups have on one shared folder (Control Panel > Shared Folder > Edit > Permissions). A user or group with no permission of its own, which has only what its groups give it, is left out. Reading a shared folder DSM does not have is an error.
 

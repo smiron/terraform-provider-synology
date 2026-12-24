@@ -91,16 +91,16 @@ func (a *PasswordResource) Schema(
 	resp *resource.SchemaResponse,
 ) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "Resource for creating a password hash.",
+		MarkdownDescription: "A SHA-512 password hash, such as cloud-init takes, that stays the same until the password changes.\n\n**The state holds both the password and the hash.** Use it only where the state is protected.",
 
 		Attributes: map[string]schema.Attribute{
 			"password": schema.StringAttribute{
-				MarkdownDescription: "Password data.",
+				MarkdownDescription: "The password to hash.",
 				Required:            true,
 				Sensitive:           true,
 			},
 			"result": schema.StringAttribute{
-				MarkdownDescription: "The result of the API call.",
+				MarkdownDescription: "The password's SHA-512 hash.",
 				Computed:            true,
 			},
 		},

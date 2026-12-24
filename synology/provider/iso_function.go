@@ -28,7 +28,7 @@ func (r *ISOFunction) Definition(
 ) {
 	resp.Definition = function.Definition{
 		Summary:             "Creates an ISO file from user data.",
-		MarkdownDescription: "This function creates an ISO file from user data.",
+		MarkdownDescription: "Builds an ISO image from the given files and returns its bytes as a string. Terraform strings hold text, so use `isobase64` when the image goes into a file or another resource.",
 		Parameters: []function.Parameter{
 			function.StringParameter{
 				Name:                "name",

@@ -30,8 +30,10 @@ func (f *IniEncodeFunction) Definition(
 	resp *function.DefinitionResponse,
 ) {
 	resp.Definition = function.Definition{
-		Summary:             "Encode an object to INI format",
-		MarkdownDescription: "Encode an object to INI format",
+		Summary: "Encodes an object to INI format",
+		MarkdownDescription: "Encodes an object to INI format.\n\n" +
+			"**This function does not work yet:** every call fails with `unsupported type`. " +
+			"Use `templatefile` or a heredoc instead.",
 		Parameters: []function.Parameter{
 			function.DynamicParameter{
 				Name:                "input",

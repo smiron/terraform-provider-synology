@@ -3,14 +3,23 @@
 page_title: "mkpasswd function - synology"
 subcategory: ""
 description: |-
-  Creates a sha512 password hash that can be used with cloudinit.
+  Hashes a password with SHA-512
 ---
 
 # function: mkpasswd
 
-Given a string password, returns the sha512 password hash.
+Returns the password's SHA-512 hash, as cloud-init takes it.
 
+**Each call returns another hash,** because the salt is random. Terraform refuses that in a resource's arguments: the apply fails with an inconsistent result. Use the `synology_password` resource there, which keeps the hash in state.
 
+## Example Usage
+
+```terraform
+output "hash" {
+  value     = provider::synology::mkpasswd(var.password)
+  sensitive = true
+}
+```
 
 ## Signature
 

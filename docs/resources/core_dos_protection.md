@@ -7,7 +7,7 @@ description: |-
   One per NAS: the ID is always dos_protection. An interface the map leaves out is not managed. Destroying the resource leaves DSM's settings as they are.
 ---
 
-# Core: Dos Protection (Resource)
+# synology_core_dos_protection (Resource)
 
 DSM's DoS protection, per network interface (Control Panel > Security > Protection > Denial-of-Service (DoS) Protection).
 

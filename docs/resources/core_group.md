@@ -7,7 +7,7 @@ description: |-
   The resource refuses to be destroyed while deletion_protection is true, which is the default. Destroying a group removes the permissions it grants on shared folders and applications from all its members. Set it to false and apply before destroying. To stop managing a group without deleting it, use terraform state rm or a removed block.
 ---
 
-# Core: Group (Resource)
+# synology_core_group (Resource)
 
 A local group (Control Panel > User & Group).
 

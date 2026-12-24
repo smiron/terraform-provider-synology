@@ -7,7 +7,7 @@ description: |-
   Creating refuses a path that already has other explicit entries: import it instead, to see them in a plan. A change that DSM reports would deny the account the provider signs in with is refused, as are more than 200 entries. Destroying forgets the ACL and leaves DSM as it is, since removing the entries could leave a folder nobody can open.
 ---
 
-# Core: Acl (Resource)
+# synology_core_acl (Resource)
 
 The explicit Windows ACL entries of one folder or file inside a shared folder (File Station > Properties > Permission), and whether it inherits its parent's.
 

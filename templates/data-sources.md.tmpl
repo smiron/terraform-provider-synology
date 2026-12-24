@@ -13,7 +13,7 @@ description: |-
 {{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
 ---
 
-# {{ range $index, $element := (split .Name "_") }}{{ if ne $index 0 }}{{ if ne $index 1 }} {{ end }}{{ title $element }}{{ if eq $index 1 }}:{{ end }}{{ end }}{{ end }} ({{.Type}})
+# {{ .Name }} ({{ .Type }})
 
 {{ .Description | trimspace }}
 

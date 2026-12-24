@@ -7,7 +7,7 @@ description: |-
   DSM API: SYNO.Core.Region.NTP, version 3, methods get and set. For a setting this resource does not have, use synology_api_settings with that API.
 ---
 
-# Settings: Time (Resource)
+# synology_settings_time (Resource)
 
 The settings of Control Panel > Regional Options > Time.
 

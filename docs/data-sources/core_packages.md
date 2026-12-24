@@ -5,7 +5,7 @@ description: |-
   Every installed package, as Package Center > Installed lists them, sorted by ID.
 ---
 
-# Core: Packages (Data Source)
+# synology_core_packages (Data Source)
 
 Every installed package, as Package Center > Installed lists them, sorted by ID.
 
