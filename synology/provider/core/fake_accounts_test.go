@@ -15,6 +15,7 @@ const (
 	userGroupAPI       = "SYNO.Core.User.Group"
 	groupAPI           = "SYNO.Core.Group"
 	sharePermissionAPI = "SYNO.Core.Share.Permission"
+	groupMemberAPI     = "SYNO.Core.Group.Member"
 )
 
 // knownUserAdditional is what DSM 7.4 accepts in the "additional" list of
@@ -70,8 +71,11 @@ func newFakeAccounts(s *webapitest.Server) *fakeAccounts {
 	s.Handle(groupAPI, "create", f.groupCreate)
 	s.Handle(groupAPI, "set", f.groupSet)
 	s.Handle(groupAPI, "delete", f.groupDelete)
+	s.Handle(groupMemberAPI, "list", f.groupMemberList)
+	s.Handle(groupMemberAPI, "change", f.groupMemberChange)
 	s.Handle(sharePermissionAPI, "list", f.permissionList)
 	s.Handle(sharePermissionAPI, "set_by_user_group", f.permissionSet)
+	s.Handle(sharePermissionAPI, "set", f.permissionSetForShare)
 	return f
 }
 
@@ -392,6 +396,45 @@ func (f *fakeAccounts) permissionSet(c webapitest.Call) (any, int) {
 	return nil, 0
 }
 
+// permissionSetForShare answers SYNO.Core.Share.Permission set, which names
+// the shared folder and lists principals' rows: it merges them, leaving
+// principals it does not name as they are, and answers 3300 for a principal
+// DSM does not have.
+func (f *fakeAccounts) permissionSetForShare(c webapitest.Call) (any, int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	share := fmt.Sprint(c.Params["name"])
+	if !f.shares[share] {
+		return nil, 402
+	}
+	kind := principalKind(fmt.Sprint(c.Params["user_group_type"]))
+	rows, ok := c.Params["permissions"].([]any)
+	if !ok {
+		return nil, 114
+	}
+	for _, r := range rows {
+		row, ok := r.(map[string]any)
+		if !ok {
+			return nil, 114
+		}
+		name := fmt.Sprint(row["name"])
+		if _, known := map[string]map[string]map[string]any{"user": f.users, "group": f.groups}[kind][name]; !known {
+			return nil, 3300
+		}
+		switch {
+		case row["is_deny"] == true:
+			f.access[share][kind+"/"+name] = "deny"
+		case row["is_writable"] == true:
+			f.access[share][kind+"/"+name] = "rw"
+		case row["is_readonly"] == true:
+			f.access[share][kind+"/"+name] = "ro"
+		default:
+			delete(f.access[share], kind+"/"+name)
+		}
+	}
+	return nil, 0
+}
+
 // The accessors below are for assertions and for changing DSM behind
 // Terraform's back.
 
@@ -399,6 +442,66 @@ func (f *fakeAccounts) userField(name, field string) any {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.users[name][field]
+}
+
+// groupMemberList answers SYNO.Core.Group.Member list as DSM 7.4 does: every
+// user for the users group, and 3205 for a group that does not exist.
+func (f *fakeAccounts) groupMemberList(c webapitest.Call) (any, int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	group := fmt.Sprint(c.Params["group"])
+	if _, ok := f.groups[group]; !ok {
+		return nil, 3205
+	}
+	users := []any{}
+	for name, user := range f.users {
+		if group == "users" || f.member[name][group] {
+			users = append(
+				users,
+				map[string]any{"name": name, "uid": user["uid"], "description": ""},
+			)
+		}
+	}
+	return map[string]any{"offset": 0, "total": len(users), "users": users}, 0
+}
+
+// groupMemberChange answers SYNO.Core.Group.Member change as DSM 7.4 does:
+// success, without a change, for a name that is not a user.
+func (f *fakeAccounts) groupMemberChange(c webapitest.Call) (any, int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	group := fmt.Sprint(c.Params["group"])
+	if _, ok := f.groups[group]; !ok {
+		return nil, 3205
+	}
+	add, _ := c.Params["add_member"].([]any)
+	remove, _ := c.Params["remove_member"].([]any)
+	if c.Params["add_member"] == nil || c.Params["remove_member"] == nil {
+		return nil, 114
+	}
+	for _, n := range add {
+		if _, ok := f.users[fmt.Sprint(n)]; ok {
+			f.member[fmt.Sprint(n)][group] = true
+		}
+	}
+	for _, n := range remove {
+		delete(f.member[fmt.Sprint(n)], group)
+	}
+	return map[string]any{}, 0
+}
+
+// membersOf returns the users in a group.
+func (f *fakeAccounts) membersOf(group string) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := []string{}
+	for name, groups := range f.member {
+		if groups[group] {
+			out = append(out, name)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 func (f *fakeAccounts) groupsOf(name string) []string {

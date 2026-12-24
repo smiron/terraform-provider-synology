@@ -3,11 +3,14 @@ page_title: "Core: synology_core_task"
 subcategory: "Core"
 description: |-
   A scheduled task that runs a script (Control Panel > Task Scheduler > Create > Scheduled Task > User-defined script). A task of another kind, such as one a package creates, can be imported to manage whether it is enabled, but has no script to manage.
+  Creating or changing a task, and running one, needs allow_script_tasks = true in the provider block, and a task owned by root also needs allow_root_tasks = true: the script runs with every right of its owner. Reading and destroying a task need neither.
 ---
 
 # Core: Task (Resource)
 
 A scheduled task that runs a script (Control Panel > Task Scheduler > Create > Scheduled Task > User-defined script). A task of another kind, such as one a package creates, can be imported to manage whether it is enabled, but has no script to manage.
+
+**Creating or changing a task, and running one, needs `allow_script_tasks = true` in the provider block**, and a task owned by `root` also needs `allow_root_tasks = true`: the script runs with every right of its owner. Reading and destroying a task need neither.
 
 ## Example Usage
 
@@ -35,13 +38,17 @@ resource "synology_core_task" "nightly" {
 
 ### Optional
 
+> **NOTE**: [Write-only arguments](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments) are supported in Terraform 1.11 and later.
+
 - `enable` (Boolean) Whether the task's schedule is enabled in DSM. DSM only writes a crontab row for enabled tasks, so a disabled task never fires regardless of `schedule`. This is the schedule's on/off state, and is distinct from `run`: `run` triggers one immediate, one-shot execution at `when` and has no effect on whether the schedule itself is active. Defaults to `true`, since a scheduled task that does not schedule is not a useful default.
 - `notify_enable` (Boolean) Whether DSM emails the task's run details.
 - `notify_if_error` (Boolean) Whether DSM sends run details only when the task fails.
 - `notify_mail` (String) Email address that receives task run details. Required when `notify_enable` is true.
 - `run` (Boolean) Whether to run the task after creation.
 - `schedule` (String) Schedule expressed in cron, mapped onto DSM's scheduler: a fixed time (`17 3 * * *`) becomes a daily task, a day-of-week restriction (`17 3 * * 1-5`) becomes a weekly one, and an even interval (`*/15 * * * *`, `30 */6 * * *`) becomes DSM's repeat_min/repeat_hour. Schedules DSM cannot represent are rejected rather than silently mis-stored: day-of-month or month restrictions, bounded windows (`0 9-17 * * *`), and unevenly spaced lists (`0,7,30`). Left out, the schedule is not managed: a new task runs once, today, and an existing one keeps the schedule DSM has, which is read back as an expression where cron can say it.
-- `script` (String) Script content to run in the task.
+- `script` (String) Script content to run in the task. Kept in state; to keep it out, use `script_wo`.
+- `script_wo` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) Script content to run in the task, write-only: sent to DSM when the task is created and when `script_wo_version` changes, and never stored in state. Needs Terraform 1.11 or later. Conflicts with `script`.
+- `script_wo_version` (Number) Change this number to send `script_wo` to DSM again.
 - `service` (String) Systemctl service to change state.
 - `when` (String) When to run the task. Valid values are `apply` and `destroy`.
 

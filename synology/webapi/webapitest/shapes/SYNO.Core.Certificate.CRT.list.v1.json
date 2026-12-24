@@ -1,0 +1,252 @@
+{
+  "api": "SYNO.Core.Certificate.CRT",
+  "method": "list",
+  "version": 1,
+  "dsm": "DSM 7.4.1-90080 Update 2",
+  "shape": {
+    "types": [
+      "object"
+    ],
+    "keys": {
+      "certificates": {
+        "types": [
+          "array"
+        ],
+        "items": {
+          "types": [
+            "object"
+          ],
+          "keys": {
+            "desc": {
+              "types": [
+                "string"
+              ]
+            },
+            "id": {
+              "types": [
+                "string"
+              ]
+            },
+            "is_broken": {
+              "types": [
+                "bool"
+              ]
+            },
+            "is_default": {
+              "types": [
+                "bool"
+              ]
+            },
+            "issuer": {
+              "types": [
+                "object"
+              ],
+              "keys": {
+                "city": {
+                  "types": [
+                    "string"
+                  ]
+                },
+                "common_name": {
+                  "types": [
+                    "string"
+                  ]
+                },
+                "country": {
+                  "types": [
+                    "string"
+                  ]
+                },
+                "organization": {
+                  "types": [
+                    "string"
+                  ]
+                }
+              }
+            },
+            "key_types": {
+              "types": [
+                "string"
+              ]
+            },
+            "renewable": {
+              "types": [
+                "bool"
+              ]
+            },
+            "self_signed_cacrt_info": {
+              "types": [
+                "object"
+              ],
+              "keys": {
+                "issuer": {
+                  "types": [
+                    "object"
+                  ],
+                  "keys": {
+                    "city": {
+                      "types": [
+                        "string"
+                      ]
+                    },
+                    "common_name": {
+                      "types": [
+                        "string"
+                      ]
+                    },
+                    "country": {
+                      "types": [
+                        "string"
+                      ]
+                    },
+                    "organization": {
+                      "types": [
+                        "string"
+                      ]
+                    }
+                  }
+                },
+                "subject": {
+                  "types": [
+                    "object"
+                  ],
+                  "keys": {
+                    "city": {
+                      "types": [
+                        "string"
+                      ]
+                    },
+                    "common_name": {
+                      "types": [
+                        "string"
+                      ]
+                    },
+                    "country": {
+                      "types": [
+                        "string"
+                      ]
+                    },
+                    "organization": {
+                      "types": [
+                        "string"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "services": {
+              "types": [
+                "array"
+              ],
+              "items": {
+                "types": [
+                  "object"
+                ],
+                "keys": {
+                  "display_name": {
+                    "types": [
+                      "string"
+                    ]
+                  },
+                  "display_name_i18n": {
+                    "types": [
+                      "string"
+                    ]
+                  },
+                  "isPkg": {
+                    "types": [
+                      "bool"
+                    ]
+                  },
+                  "multiple_cert": {
+                    "types": [
+                      "bool"
+                    ]
+                  },
+                  "owner": {
+                    "types": [
+                      "string"
+                    ]
+                  },
+                  "service": {
+                    "types": [
+                      "string"
+                    ]
+                  },
+                  "subscriber": {
+                    "types": [
+                      "string"
+                    ]
+                  },
+                  "user_setable": {
+                    "types": [
+                      "bool"
+                    ]
+                  }
+                }
+              }
+            },
+            "signature_algorithm": {
+              "types": [
+                "string"
+              ]
+            },
+            "subject": {
+              "types": [
+                "object"
+              ],
+              "keys": {
+                "city": {
+                  "types": [
+                    "string"
+                  ]
+                },
+                "common_name": {
+                  "types": [
+                    "string"
+                  ]
+                },
+                "country": {
+                  "types": [
+                    "string"
+                  ]
+                },
+                "organization": {
+                  "types": [
+                    "string"
+                  ]
+                },
+                "sub_alt_name": {
+                  "types": [
+                    "array"
+                  ],
+                  "items": {
+                    "types": [
+                      "string"
+                    ]
+                  }
+                }
+              }
+            },
+            "user_deletable": {
+              "types": [
+                "bool"
+              ]
+            },
+            "valid_from": {
+              "types": [
+                "string"
+              ]
+            },
+            "valid_till": {
+              "types": [
+                "string"
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

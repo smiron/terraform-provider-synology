@@ -5,6 +5,8 @@ description: |-
   A local user (Control Panel > User & Group).
   An argument that is left out is not managed: the user keeps the value it has. That includes groups: leave it out to manage membership elsewhere.
   The password is write-only: it is sent to DSM and never stored in state, so it needs Terraform 1.11 or later. It is required to create a user and is not needed to import one.
+  The resource refuses to be destroyed while deletion_protection is true, which is the default. Destroying a user deletes the account, and with it the user's home folder when the user home service is on. Set it to false and apply before destroying. To stop managing a user without deleting it, use terraform state rm or a removed block.
+  The account the provider signs in with is never deleted, renamed, disabled, given an expiry date or a new password, or removed from administrators: the provider could not sign in or manage DSM afterwards.
 ---
 
 # Core: User (Resource)
@@ -14,6 +16,10 @@ A local user (Control Panel > User & Group).
 An argument that is left out is not managed: the user keeps the value it has. That includes `groups`: leave it out to manage membership elsewhere.
 
 The password is write-only: it is sent to DSM and never stored in state, so it needs Terraform 1.11 or later. It is required to create a user and is not needed to import one.
+
+**The resource refuses to be destroyed while `deletion_protection` is `true`, which is the default.** Destroying a user deletes the account, and with it the user's home folder when the user home service is on. Set it to `false` and apply before destroying. To stop managing a user without deleting it, use `terraform state rm` or a `removed` block.
+
+The account the provider signs in with is never deleted, renamed, disabled, given an expiry date or a new password, or removed from `administrators`: the provider could not sign in or manage DSM afterwards.
 
 ## Example Usage
 
@@ -58,6 +64,7 @@ resource "synology_core_user" "guest" {
 > **NOTE**: [Write-only arguments](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments) are supported in Terraform 1.11 and later.
 
 - `cannot_change_password` (Boolean) Disallow the user to change the account password.
+- `deletion_protection` (Boolean) Refuse to destroy the user. Defaults to `true`. Destroying a user deletes the account and its home folder, so this must be set to `false`, and applied, before a destroy is allowed.
 - `description` (String) The user's description.
 - `email` (String) The user's email address.
 - `expired` (String) Whether the account is disabled: `normal` for an active account, `now` for a disabled one, or a date such as `2030/12/31` to disable it from that day.

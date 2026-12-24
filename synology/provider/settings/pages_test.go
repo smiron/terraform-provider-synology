@@ -73,8 +73,8 @@ func TestPages_AreWellFormed(t *testing.T) {
 			}
 		})
 	}
-	if len(seenPages) != 40 {
-		t.Errorf("have %d pages, want 40", len(seenPages))
+	if len(seenPages) != 56 {
+		t.Errorf("have %d pages, want 56", len(seenPages))
 	}
 }
 
@@ -91,7 +91,7 @@ func TestPages_FieldsRoundTrip(t *testing.T) {
 				if err != nil {
 					t.Fatalf("Encode: %v", err)
 				}
-				have, want := normalize(t, params), normalize(t, f.Sample)
+				have, want := normalize(t, params), normalize(t, f.Written)
 				if fmt.Sprint(have) != fmt.Sprint(want) {
 					t.Errorf("round trip\nhave: %v\nwant: %v", have, want)
 				}
@@ -111,6 +111,12 @@ func hcl(t *testing.T, v attr.Value) string {
 	case types.String:
 		return fmt.Sprintf("%q", tv.ValueString())
 	case types.List:
+		parts := make([]string, len(tv.Elements()))
+		for i, e := range tv.Elements() {
+			parts[i] = hcl(t, e)
+		}
+		return "[" + strings.Join(parts, ", ") + "]"
+	case types.Set:
 		parts := make([]string, len(tv.Elements()))
 		for i, e := range tv.Elements() {
 			parts[i] = hcl(t, e)

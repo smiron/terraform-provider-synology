@@ -7,6 +7,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -16,8 +17,10 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/synology-community/go-synology"
+	"github.com/synology-community/terraform-provider-synology/synology/util"
 	"github.com/synology-community/terraform-provider-synology/synology/webapi"
 )
 
@@ -236,8 +239,16 @@ func (r *ShareResource) Configure(
 // get reads one shared folder. The second result is false when it does not
 // exist.
 func (r *ShareResource) get(ctx context.Context, name string) (shareInfo, bool, error) {
+	return getShare(ctx, r.client, name)
+}
+
+// getShare reads one shared folder: among other things its volume (vol_path)
+// and UUID, which resources that act on a shared folder by name use to find
+// its path on the volume and to notice that it was recreated. The second
+// result is false when it does not exist.
+func getShare(ctx context.Context, client synology.Api, name string) (shareInfo, bool, error) {
 	var info shareInfo
-	err := webapi.CallInto(ctx, r.client, shareAPI, "get", 1, webapi.Params{
+	err := webapi.CallInto(ctx, client, shareAPI, "get", 1, webapi.Params{
 		"name":       name,
 		"additional": shareAdditional,
 	}, &info)
@@ -509,6 +520,7 @@ func (r *ShareResource) Read(
 	req resource.ReadRequest,
 	resp *resource.ReadResponse,
 ) {
+	ctx = webapi.Repeatable(ctx)
 	var state ShareResourceModel
 	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
 	if resp.Diagnostics.HasError() {
@@ -628,7 +640,9 @@ func (r *ShareResource) Delete(
 	}
 
 	name := state.ID.ValueString()
-	if !state.DeletionProtection.IsNull() && state.DeletionProtection.ValueBool() {
+	// Null is state from before the attribute existed, destroyed without a
+	// refresh: it counts as protected, which is the default.
+	if state.DeletionProtection.IsNull() || state.DeletionProtection.ValueBool() {
 		resp.Diagnostics.AddError(
 			"Shared folder is protected from deletion",
 			fmt.Sprintf(
@@ -661,4 +675,10 @@ func (r *ShareResource) ImportState(
 	resp *resource.ImportStateResponse,
 ) {
 	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
+}
+
+// ImportID implements resourcewrap.ImportIDer: the resource is imported by
+// its id.
+func (*ShareResource) ImportID(ctx context.Context, state tfsdk.State) (string, diag.Diagnostics) {
+	return util.ImportIDFrom(ctx, state, "id")
 }

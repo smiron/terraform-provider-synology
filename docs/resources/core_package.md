@@ -4,6 +4,7 @@ subcategory: "Core"
 description: |-
   Manages packages on a Synology NAS using the Package Center API.
   Install, configure, and manage Synology packages with optional wizard configuration for initial setup.
+  The resource refuses to be destroyed while deletion_protection is true, which is the default. Destroying a package uninstalls it, which can remove the data it owns, and so does any change that replaces it, such as a new version. Set it to false and apply before destroying or replacing the package. To stop managing a package without uninstalling it, use terraform state rm or a removed block.
   Example Usage
   
   # Install MariaDB with wizard configuration
@@ -27,6 +28,8 @@ description: |-
 Manages packages on a Synology NAS using the Package Center API.
 
 Install, configure, and manage Synology packages with optional wizard configuration for initial setup.
+
+**The resource refuses to be destroyed while `deletion_protection` is `true`, which is the default.** Destroying a package uninstalls it, which can remove the data it owns, and so does any change that replaces it, such as a new `version`. Set it to `false` and apply before destroying or replacing the package. To stop managing a package without uninstalling it, use `terraform state rm` or a `removed` block.
 
 ## Example Usage
 
@@ -92,6 +95,7 @@ resource "synology_core_package" "plex" {
 ### Optional
 
 - `beta` (Boolean) Whether to install beta versions of the package.
+- `deletion_protection` (Boolean) Refuse to destroy or replace the package. Defaults to `true`. Both uninstall the package, which can remove the data it owns, so this must be set to `false`, and applied, before either is allowed.
 - `file` (String) The file to install.
 - `run` (Boolean) Whether the package should be running. Toggling this starts or stops the package in place via `SYNO.Core.Package.Control`; it does not reinstall it. This is the only attribute on this resource that can be updated without replacement.
 - `url` (String) The URL to the package to install.

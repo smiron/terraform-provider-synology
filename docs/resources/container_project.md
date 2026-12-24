@@ -282,7 +282,7 @@ Required:
 
 Optional:
 
-- `content` (String) The content of the config.
+- `content` (String, Sensitive) The content of the secret.
 - `file` (String) The file of the config.
 
 

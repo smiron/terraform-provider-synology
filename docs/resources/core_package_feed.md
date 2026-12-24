@@ -16,8 +16,8 @@ A resource for managing package feeds.
 
 ### Required
 
-- `name` (String) The name of the package feed.
+- `name` (String) The name of the package feed. Changing it replaces the feed.
 
 ### Optional
 
-- `url` (String) The URL to the package feed.
+- `url` (String) The URL to the package feed. Changing it replaces the feed.

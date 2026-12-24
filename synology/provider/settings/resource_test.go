@@ -149,7 +149,12 @@ resource "synology_settings_smb" "this" {
 			Check: wantWrite(
 				s,
 				api,
-				map[string]string{"smb_min_protocol": "1", "smb_encrypt_transport": "2"},
+				// enable_samba goes with every write: DSM refuses one without it.
+				map[string]string{
+					"smb_min_protocol":      "1",
+					"smb_encrypt_transport": "2",
+					"enable_samba":          "true",
+				},
 			),
 			ConfigStateChecks: []statecheck.StateCheck{
 				statecheck.ExpectKnownValue(
@@ -204,8 +209,10 @@ resource "synology_settings_password_policy" "this" {
 `,
 		// DSM replaces the object: its other keys go back as they are.
 		Check: wantWrite(s, api, map[string]string{
-			"strong_password": `{"exclude_username":true,"history_num":5,"included_numeric_char":true,` +
-				`"included_special_char":false,"min_length":12,"min_length_enable":true,"mixed_case":true}`,
+			// The rules go whole: DSM refuses some of them (error 4203).
+			"strong_password": `{"exclude_common_password":false,"exclude_history":false,"exclude_username":true,` +
+				`"history_num":5,"included_numeric_char":true,"included_special_char":false,"min_length":12,` +
+				`"min_length_enable":true,"mixed_case":true}`,
 		}),
 	})
 }
@@ -226,7 +233,12 @@ resource "synology_settings_nfs" "this" {
 		Check: wantWrite(
 			s,
 			api,
-			map[string]string{"enable_nfs_v4": "true", "enabled_minor_ver": "1"},
+			// enable_nfs goes with every write: DSM refuses one without it.
+			map[string]string{
+				"enable_nfs_v4":     "true",
+				"enabled_minor_ver": "1",
+				"enable_nfs":        "true",
+			},
 		),
 	})
 }

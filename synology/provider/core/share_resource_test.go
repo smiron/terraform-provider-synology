@@ -580,3 +580,35 @@ func TestShare_AValueDSMIgnoresIsNotAnError(t *testing.T) {
 		}},
 	})
 }
+
+// A create whose reply is lost has created the shared folder all the same.
+// Sending it again would fail with "already exists" and hide that, so the
+// provider sends it once and says DSM may have carried it out.
+func TestShare_ALostReplyIsNotSentAgain(t *testing.T) {
+	s := webapitest.New(t)
+	f := newFakeShares(s)
+	s.Handle(shareAPI, "create", func(c webapitest.Call) (any, int) {
+		f.create(c)
+		return nil, webapitest.LostReply
+	})
+
+	r.UnitTest(t, r.TestCase{
+		ProtoV6ProviderFactories: acctest.UnitProviderFactories(),
+		Steps: []r.TestStep{
+			{
+				Config: shareConfig(s, `
+					name                = "photo"
+					volume              = "/volume1"
+					deletion_protection = false
+				`),
+				ExpectError: regexp.MustCompile(
+					`(?s)DSM may have carried out the request,.*not sent again`,
+				),
+			},
+		},
+	})
+
+	if got := len(s.Calls(shareAPI, "create")); got != 1 {
+		t.Errorf("DSM received the create %d times, want once", got)
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	client "github.com/synology-community/go-synology"
 	"github.com/synology-community/go-synology/pkg/api/virtualization"
+	"github.com/synology-community/terraform-provider-synology/synology/webapi"
 )
 
 // Ensure provider defined types fully satisfy framework interfaces.
@@ -59,6 +60,7 @@ func (d *GuestListDataSource) Read(
 	req datasource.ReadRequest,
 	resp *datasource.ReadResponse,
 ) {
+	ctx = webapi.Repeatable(ctx)
 	var data GuestListDataSourceModel
 
 	// Read Terraform configuration data into the model

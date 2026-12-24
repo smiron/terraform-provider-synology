@@ -17,6 +17,7 @@ import (
 	"sync"
 
 	"github.com/synology-community/go-synology/pkg/api"
+	"github.com/synology-community/terraform-provider-synology/synology/writeguard"
 )
 
 // Params are the parameters of one call, by name. Values are plain Go values
@@ -318,3 +319,7 @@ func Write(fn func() error) error {
 	defer writeLock.Unlock()
 	return fn()
 }
+
+// IsRead reports whether a method only reads, by its name, as the
+// acceptance tests' write guard judges it.
+func IsRead(method string) bool { return writeguard.IsRead(method) }

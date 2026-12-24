@@ -19,9 +19,12 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
 	"github.com/synology-community/go-synology"
+	"github.com/synology-community/terraform-provider-synology/synology/lockout"
+	"github.com/synology-community/terraform-provider-synology/synology/providerdata"
 	"github.com/synology-community/terraform-provider-synology/synology/webapi"
 )
 
@@ -64,7 +67,8 @@ func NewApiSettingsResource() resource.Resource {
 }
 
 type ApiSettingsResource struct {
-	client synology.Api
+	client  synology.Api
+	options providerdata.Options
 }
 
 // Metadata implements resource.Resource.
@@ -193,6 +197,7 @@ func (r *ApiSettingsResource) Configure(
 	}
 
 	r.client = client
+	r.options = providerdata.OptionsOf(req.ProviderData)
 }
 
 // parameterAttributes are the attributes whose value must be an object with
@@ -418,6 +423,10 @@ func (r *ApiSettingsResource) apply(
 		diags.AddError("Failed to prepare settings", fmt.Sprintf("%s: %v", apiName, err))
 		return diags
 	}
+	if err := lockout.Settings(r.options, apiName, current, params); err != nil {
+		diags.AddError("Refused: the change would lock the provider out", err.Error())
+		return diags
+	}
 	err = webapi.Write(func() error {
 		_, callErr := webapi.Call(
 			ctx, r.client, apiName, m.WriteMethod.ValueString(), m.apiVersion(), params,
@@ -492,6 +501,7 @@ func (r *ApiSettingsResource) Read(
 	req resource.ReadRequest,
 	resp *resource.ReadResponse,
 ) {
+	ctx = webapi.Repeatable(ctx)
 	var state ApiSettingsResourceModel
 	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
 	if resp.Diagnostics.HasError() {
@@ -690,4 +700,31 @@ func (r *ApiSettingsResource) ImportState(
 
 	// Read follows: it replaces the values in settings with DSM's.
 	resp.Diagnostics.Append(resp.State.Set(ctx, &model)...)
+}
+
+// ImportID implements resourcewrap.ImportIDer: the API's name, or the JSON
+// import ID with the parameters that pick the settings within it.
+func (*ApiSettingsResource) ImportID(
+	ctx context.Context,
+	state tfsdk.State,
+) (string, diag.Diagnostics) {
+	var m ApiSettingsResourceModel
+	diags := state.Get(ctx, &m)
+	if diags.HasError() {
+		return "", diags
+	}
+	params, err := webapi.ToParams(m.Parameters)
+	if err != nil {
+		diags.AddError("Failed to read parameters", err.Error())
+		return "", diags
+	}
+	if len(params) == 0 {
+		return m.API.ValueString(), diags
+	}
+	b, err := json.Marshal(map[string]any{"api": m.API.ValueString(), "parameters": params})
+	if err != nil {
+		diags.AddError("Failed to encode parameters", err.Error())
+		return "", diags
+	}
+	return string(b), diags
 }

@@ -3,6 +3,7 @@ package core_test
 import (
 	"fmt"
 	"regexp"
+	"strings"
 	"testing"
 
 	r "github.com/hashicorp/terraform-plugin-testing/helper/resource"
@@ -18,6 +19,11 @@ import (
 const groupAddr = "synology_core_group.family"
 
 func groupConfig(s *webapitest.Server, body string) string {
+	// Protection is tested on its own: elsewhere it would stop each test
+	// from destroying what it created.
+	if !strings.Contains(body, "deletion_protection") {
+		body += "\n  deletion_protection = false"
+	}
 	return s.ProviderConfig() + fmt.Sprintf(`
 resource "synology_core_group" "family" {
   %s

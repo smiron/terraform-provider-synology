@@ -27,6 +27,7 @@ DSM API: `SYNO.Core.Region.Language`, version 1, methods `get` and `set`. For a 
 
 - `codepage` (String) Code page for file names from older clients, by DSM's code such as `enu`. (DSM: `codepage`)
 - `display_language` (String) Display language, by DSM's code; `def` follows the browser. (DSM: `language`)
+- `notification_language` (String) The language of DSM's notifications, by DSM's code such as `enu`. (DSM: `maillang`)
 
 ### Read-Only
 

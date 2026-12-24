@@ -8,7 +8,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -18,9 +20,11 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/synology-community/go-synology"
 	"github.com/synology-community/go-synology/pkg/api/core"
+	"github.com/synology-community/terraform-provider-synology/synology/providerdata"
 	"github.com/synology-community/terraform-provider-synology/synology/util"
 	"github.com/synology-community/terraform-provider-synology/synology/webapi"
 )
@@ -31,6 +35,10 @@ type TaskResourceModel struct {
 
 	Service types.String `tfsdk:"service"`
 	Script  types.String `tfsdk:"script"`
+	// ScriptWO is write-only: it is in configuration, never in plan or
+	// state.
+	ScriptWO        types.String `tfsdk:"script_wo"`
+	ScriptWOVersion types.Int64  `tfsdk:"script_wo_version"`
 
 	Schedule types.String `tfsdk:"schedule"`
 	User     types.String `tfsdk:"user"`
@@ -44,7 +52,10 @@ type TaskResourceModel struct {
 	When types.String `tfsdk:"when"`
 }
 
-var _ resource.Resource = &TaskResource{}
+var (
+	_ resource.Resource               = &TaskResource{}
+	_ resource.ResourceWithModifyPlan = &TaskResource{}
+)
 
 func NewTaskResource() resource.Resource {
 	return &TaskResource{}
@@ -55,6 +66,10 @@ type TaskResource struct {
 	// raw reaches SYNO.Core.TaskScheduler directly: the client's TaskGet
 	// decodes neither a task's schedule nor its script.
 	raw synology.Api
+	// options are the provider's opt-ins; configured says whether they have
+	// been read, which ModifyPlan needs to know.
+	options    providerdata.Options
+	configured bool
 }
 
 const (
@@ -94,6 +109,88 @@ func (p *TaskResource) detail(ctx context.Context, id int64) (taskDetail, bool, 
 	return d, true, nil
 }
 
+// readBack reads a task back after a write until DSM shows what was sent,
+// and warns about anything DSM did not keep. State keeps the plan either
+// way: the next plan shows the difference.
+func (p *TaskResource) readBack(
+	ctx context.Context,
+	id int64,
+	sent core.TaskRequest,
+	diags *diag.Diagnostics,
+) {
+	if p.raw == nil {
+		// Only a resource built in a test, with no DSM behind it, has none.
+		return
+	}
+	var differing []string
+	found := false
+	_, err := webapi.Settle(ctx, func(ctx context.Context) (bool, error) {
+		d, ok, err := p.detail(ctx, id)
+		found = ok
+		if err != nil || !ok {
+			return false, err
+		}
+		differing = taskDiffering(sent, d)
+		return len(differing) == 0, nil
+	})
+	switch {
+	case !found && err != nil:
+		diags.AddWarning(
+			"Task written but not verified",
+			fmt.Sprintf("DSM accepted task %d, but reading it back failed: %v", id, err),
+		)
+	case !found:
+		diags.AddWarning(
+			"DSM does not show the task",
+			fmt.Sprintf(
+				"DSM accepted task %d, but does not list it. The next plan will show what DSM has.",
+				id,
+			),
+		)
+	case len(differing) > 0:
+		diags.AddWarning(
+			"DSM did not keep every value",
+			fmt.Sprintf(
+				"DSM accepted task %d, but has a different value for: %s. The next plan will show the difference.",
+				id,
+				strings.Join(differing, ", "),
+			),
+		)
+	}
+}
+
+// taskDiffering names what DSM has differently from what was sent.
+func taskDiffering(sent core.TaskRequest, d taskDetail) []string {
+	var out []string
+	if d.Name != sent.Name {
+		out = append(out, "name")
+	}
+	if d.Owner != sent.Owner {
+		out = append(out, "user")
+	}
+	if d.Enable != sent.Enable {
+		out = append(out, "enable")
+	}
+	if d.Schedule != nil && !sameSchedule(*d.Schedule, sent.Schedule) {
+		out = append(out, "schedule")
+	}
+	if e := d.Extra; e != nil {
+		if e.Script != nil && *e.Script != sent.Extra.Script {
+			out = append(out, "script")
+		}
+		if e.NotifyEnable != nil && *e.NotifyEnable != sent.Extra.NotifyEnable {
+			out = append(out, "notify_enable")
+		}
+		if e.NotifyIfError != nil && *e.NotifyIfError != sent.Extra.NotifyIfError {
+			out = append(out, "notify_if_error")
+		}
+		if e.NotifyMail != nil && *e.NotifyMail != sent.Extra.NotifyMail {
+			out = append(out, "notify_mail")
+		}
+	}
+	return out
+}
+
 // Create implements resource.Resource.
 func (p *TaskResource) Create(
 	ctx context.Context,
@@ -110,11 +207,26 @@ func (p *TaskResource) Create(
 		resp.Diagnostics.AddError("Name is required", "Name is required")
 		return
 	}
+	resp.Diagnostics.Append(scriptOptIn(p.options, "create", data.User.ValueString())...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
 
 	taskReq, err := getTaskRequest(data)
 	if err != nil {
 		resp.Diagnostics.AddError("Failed to create task", err.Error())
 		return
+	}
+	// Write-only values are in configuration only.
+	scriptWO := types.StringNull()
+	if !req.Config.Raw.IsNull() {
+		resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("script_wo"), &scriptWO)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+	}
+	if !scriptWO.IsNull() {
+		taskReq.Extra.Script = scriptWO.ValueString()
 	}
 
 	var taskCreate func(ctx context.Context, req core.TaskRequest) (*core.TaskResult, error)
@@ -131,6 +243,9 @@ func (p *TaskResource) Create(
 	}
 
 	data.ID = types.Int64PointerValue(res.ID)
+	if res.ID != nil {
+		p.readBack(ctx, *res.ID, taskReq, &resp.Diagnostics)
+	}
 	// Left out of configuration, the schedule was planned as unknown and the
 	// task was given a single run today, which has no cron expression.
 	if data.Schedule.IsUnknown() {
@@ -165,6 +280,12 @@ func (p *TaskResource) Update(
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	resp.Diagnostics.Append(scriptOptIn(
+		p.options, "change", knownOwners(plan.User.ValueString(), state.User.ValueString())...,
+	)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
 
 	taskReq, err := getTaskRequest(plan)
 	if err != nil {
@@ -174,11 +295,27 @@ func (p *TaskResource) Update(
 
 	taskReq.ID = state.ID.ValueInt64Pointer()
 
+	// A write-only script is sent when its version changes. Otherwise DSM
+	// keeps the one it has, which is sent back: an update sends the whole
+	// task.
+	scriptWO := types.StringNull()
+	if !req.Config.Raw.IsNull() {
+		resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("script_wo"), &scriptWO)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+	}
+	sendScript := !scriptWO.IsNull() && !plan.ScriptWOVersion.Equal(state.ScriptWOVersion)
+	keepDSMScript := !scriptWO.IsNull() && !sendScript
+	if sendScript {
+		taskReq.Extra.Script = scriptWO.ValueString()
+	}
+
 	// With no schedule in configuration, getTaskRequest makes a single run
 	// today, and sending that would replace whatever schedule DSM has on
 	// every change to the task. The schedule is not managed then: send DSM's
 	// own back, as its dialog does.
-	if !hasSchedule(plan.Schedule) {
+	if !hasSchedule(plan.Schedule) || keepDSMScript {
 		d, found, err := p.detail(ctx, state.ID.ValueInt64())
 		if err != nil {
 			resp.Diagnostics.AddError("Failed to read task", err.Error())
@@ -194,11 +331,16 @@ func (p *TaskResource) Update(
 			)
 			return
 		}
-		if d.Schedule != nil {
-			taskReq.Schedule = *d.Schedule
+		if keepDSMScript && d.Extra != nil && d.Extra.Script != nil {
+			taskReq.Extra.Script = *d.Extra.Script
 		}
-		if plan.Schedule.IsUnknown() {
-			plan.Schedule = refreshedSchedule(types.StringNull(), taskReq.Schedule)
+		if !hasSchedule(plan.Schedule) {
+			if d.Schedule != nil {
+				taskReq.Schedule = *d.Schedule
+			}
+			if plan.Schedule.IsUnknown() {
+				plan.Schedule = refreshedSchedule(types.StringNull(), taskReq.Schedule)
+			}
 		}
 	}
 
@@ -214,6 +356,7 @@ func (p *TaskResource) Update(
 		resp.Diagnostics.AddError("Task install failed", err.Error())
 		return
 	}
+	p.readBack(ctx, state.ID.ValueInt64(), taskReq, &resp.Diagnostics)
 
 	// The response state starts out as the prior state, so anything not
 	// written here keeps its old value, and Terraform then fails the apply
@@ -249,6 +392,10 @@ func (p *TaskResource) Delete(
 	}
 
 	if data.Run.ValueBool() && data.When.ValueString() == "destroy" {
+		resp.Diagnostics.Append(scriptOptIn(p.options, "run", data.User.ValueString())...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
 		err := p.client.TaskRun(ctx, data.ID.ValueInt64())
 		if err != nil {
 			resp.Diagnostics.AddError("Failed to run task", err.Error())
@@ -288,6 +435,7 @@ func (p *TaskResource) Read(
 	req resource.ReadRequest,
 	resp *resource.ReadResponse,
 ) {
+	ctx = webapi.Repeatable(ctx)
 	var data TaskResourceModel
 	resp.Diagnostics.Append(req.State.Get(ctx, &data)...)
 	if resp.Diagnostics.HasError() {
@@ -320,7 +468,10 @@ func (p *TaskResource) Schema(
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "A scheduled task that runs a script (Control Panel > Task Scheduler > Create > " +
 			"Scheduled Task > User-defined script). A task of another kind, such as one a package creates, " +
-			"can be imported to manage whether it is enabled, but has no script to manage.",
+			"can be imported to manage whether it is enabled, but has no script to manage.\n\n" +
+			"**Creating or changing a task, and running one, needs `allow_script_tasks = true` in the provider " +
+			"block**, and a task owned by `root` also needs `allow_root_tasks = true`: the script runs with every " +
+			"right of its owner. Reading and destroying a task need neither.",
 
 		Attributes: map[string]schema.Attribute{
 			"id": schema.Int64Attribute{
@@ -366,8 +517,30 @@ func (p *TaskResource) Schema(
 				Optional:            true,
 			},
 			"script": schema.StringAttribute{
-				MarkdownDescription: "Script content to run in the task.",
+				MarkdownDescription: "Script content to run in the task. Kept in state; to keep it out, use `script_wo`.",
 				Optional:            true,
+				Validators: []validator.String{
+					stringvalidator.ConflictsWith(path.MatchRoot("script_wo")),
+				},
+			},
+			"script_wo": schema.StringAttribute{
+				MarkdownDescription: "Script content to run in the task, write-only: sent to DSM when the task is created " +
+					"and when `script_wo_version` changes, and never stored in state. Needs Terraform 1.11 or later. " +
+					"Conflicts with `script`.",
+				Optional:  true,
+				Sensitive: true,
+				WriteOnly: true,
+				Validators: []validator.String{
+					stringvalidator.ConflictsWith(path.MatchRoot("script")),
+					stringvalidator.AlsoRequires(path.MatchRoot("script_wo_version")),
+				},
+			},
+			"script_wo_version": schema.Int64Attribute{
+				MarkdownDescription: "Change this number to send `script_wo` to DSM again.",
+				Optional:            true,
+				Validators: []validator.Int64{
+					int64validator.AlsoRequires(path.MatchRoot("script_wo")),
+				},
 			},
 			"user": schema.StringAttribute{
 				MarkdownDescription: "The user that will execute the task.",
@@ -469,6 +642,46 @@ func (f *TaskResource) Configure(
 
 	f.client = client.CoreAPI()
 	f.raw = client
+	f.options = providerdata.OptionsOf(req.ProviderData)
+	f.configured = true
+}
+
+// ModifyPlan implements resource.ResourceWithModifyPlan. It refuses, at plan
+// time, a change the provider's opt-ins do not allow. Create, Update and
+// Delete check again: the provider may not be configured during a plan.
+func (f *TaskResource) ModifyPlan(
+	ctx context.Context,
+	req resource.ModifyPlanRequest,
+	resp *resource.ModifyPlanResponse,
+) {
+	if !f.configured {
+		return
+	}
+	var state TaskResourceModel
+	if !req.State.Raw.IsNull() {
+		resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	}
+	if req.Plan.Raw.IsNull() {
+		if state.Run.ValueBool() && state.When.ValueString() == "destroy" {
+			resp.Diagnostics.Append(scriptOptIn(f.options, "run", state.User.ValueString())...)
+		}
+		return
+	}
+	if req.Plan.Raw.Equal(req.State.Raw) {
+		return
+	}
+	var plan TaskResourceModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	action := "change"
+	if req.State.Raw.IsNull() {
+		action = "create"
+	}
+	resp.Diagnostics.Append(scriptOptIn(
+		f.options, action, knownOwners(plan.User.ValueString(), state.User.ValueString())...,
+	)...)
 }
 
 func (p *TaskResource) ImportState(
@@ -505,7 +718,8 @@ func (m *TaskResourceModel) refresh(d taskDetail) {
 	m.Enable = types.BoolValue(d.Enable)
 
 	if d.Extra != nil {
-		if d.Extra.Script != nil {
+		// With script_wo the script is kept out of state.
+		if d.Extra.Script != nil && m.ScriptWOVersion.IsNull() {
 			m.Script = types.StringValue(*d.Extra.Script)
 		}
 		if d.Extra.NotifyEnable != nil {
@@ -738,6 +952,7 @@ const (
 
 // cronFieldValues returns the values a cron bitfield encodes, ascending.
 func cronFieldValues(mask int64, fieldMax int64) []int64 {
+	// #nosec G115 -- mask is a set of bits, not a number: every bit is kept.
 	u := uint64(mask) &^ cronStarBit
 	values := make([]int64, 0, 8)
 	for i := int64(0); i <= fieldMax; i++ {
@@ -988,4 +1203,10 @@ func getTaskRequest(data TaskResourceModel) (taskReq core.TaskRequest, err error
 	}
 
 	return taskReq, nil
+}
+
+// ImportID implements resourcewrap.ImportIDer: the resource is imported by
+// its id.
+func (*TaskResource) ImportID(ctx context.Context, state tfsdk.State) (string, diag.Diagnostics) {
+	return util.ImportIDFrom(ctx, state, "id")
 }

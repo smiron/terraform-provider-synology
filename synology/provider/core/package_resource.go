@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -16,10 +18,13 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/synology-community/go-synology"
 	"github.com/synology-community/go-synology/pkg/api"
 	"github.com/synology-community/go-synology/pkg/api/core"
+	"github.com/synology-community/terraform-provider-synology/synology/util"
+	"github.com/synology-community/terraform-provider-synology/synology/webapi"
 )
 
 type PackageResourceModel struct {
@@ -32,6 +37,8 @@ type PackageResourceModel struct {
 	VolumePath types.String `tfsdk:"volume_path"`
 
 	Run types.Bool `tfsdk:"run"`
+	// DeletionProtection lives only in state.
+	DeletionProtection types.Bool `tfsdk:"deletion_protection"`
 }
 
 var _ resource.Resource = &PackageResource{}
@@ -42,6 +49,84 @@ func NewPackageResource() resource.Resource {
 
 type PackageResource struct {
 	client core.Api
+}
+
+// installed reports whether DSM lists a package as installed.
+func (p *PackageResource) installed(ctx context.Context, name string) (bool, error) {
+	list, err := p.client.PackageList(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, pkg := range list.Packages {
+		if pkg.ID == name {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// packageSettleTime is how long a read-back waits for a package to start or
+// stop: DSM answers before the package is up. A variable, for tests.
+var packageSettleTime = 90 * time.Second
+
+// readBack reads a package back after an install, start or stop, until DSM
+// shows it installed and running, or stopped, as run asks. It warns about
+// what DSM does not show; state keeps the plan, and the next plan shows the
+// difference.
+func (p *PackageResource) readBack(
+	ctx context.Context,
+	name string,
+	run bool,
+	diags *diag.Diagnostics,
+) {
+	installed := false
+	status := ""
+	_, err := webapi.SettleFor(ctx, packageSettleTime, func(ctx context.Context) (bool, error) {
+		pkg, err := p.client.PackageGet(ctx, name)
+		if _, missing := err.(api.NotFoundError); missing {
+			installed = false
+			return false, nil
+		}
+		if err != nil || pkg == nil {
+			return false, err
+		}
+		installed = true
+		status = pkg.Additional.Status
+		// A DSM that reports no status leaves nothing to compare.
+		return status == "" || strings.EqualFold(status, "running") == run, nil
+	})
+	want := "stopped"
+	if run {
+		want = "running"
+	}
+	switch {
+	case !installed && err != nil:
+		diags.AddWarning(
+			"Package installed but not verified",
+			fmt.Sprintf("DSM accepted package %q, but reading it back failed: %v", name, err),
+		)
+	case !installed:
+		diags.AddWarning(
+			"DSM does not show the package",
+			fmt.Sprintf(
+				"DSM accepted package %q, but does not list it as installed. The next plan will show "+
+					"what DSM has.",
+				name,
+			),
+		)
+	case status != "" && strings.EqualFold(status, "running") != run:
+		diags.AddWarning(
+			"Package is not "+want,
+			fmt.Sprintf(
+				"DSM reports package %q as %q after %s; run says it should be %s. The next plan will "+
+					"show the difference.",
+				name,
+				status,
+				packageSettleTime,
+				want,
+			),
+		)
+	}
 }
 
 // Create implements resource.Resource.
@@ -109,6 +194,7 @@ func (p *PackageResource) Create(
 		resp.Diagnostics.AddError("Package install failed", err.Error())
 		return
 	}
+	p.readBack(ctx, data.Name.ValueString(), data.Run.ValueBool(), &resp.Diagnostics)
 
 	// Save data into Terraform state
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
@@ -176,6 +262,7 @@ func (p *PackageResource) Update(
 			)
 			return
 		}
+		p.readBack(ctx, name, plan.Run.ValueBool(), &resp.Diagnostics)
 	}
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
@@ -187,6 +274,7 @@ func (p *PackageResource) Read(
 	req resource.ReadRequest,
 	resp *resource.ReadResponse,
 ) {
+	ctx = webapi.Repeatable(ctx)
 	var data PackageResourceModel
 
 	// Read Terraform configuration data into the model
@@ -195,7 +283,29 @@ func (p *PackageResource) Read(
 	name := data.Name.ValueString()
 	pkg, err := p.client.PackageGet(ctx, name)
 	if err != nil {
-		resp.State.RemoveResource(ctx)
+		// Which error DSM gives for a package that is not installed is not
+		// pinned down, and a failed read is not a missing package: dropping
+		// it from state would make the next plan install it again. So the
+		// list of installed packages decides.
+		installed, listErr := p.installed(ctx, name)
+		switch {
+		case listErr != nil:
+			resp.Diagnostics.AddError(
+				"Failed to read package",
+				fmt.Sprintf("%v; listing packages: %v", err, listErr),
+			)
+		case !installed:
+			resp.State.RemoveResource(ctx)
+		default:
+			resp.Diagnostics.AddError("Failed to read package", err.Error())
+		}
+		return
+	}
+	if pkg == nil {
+		resp.Diagnostics.AddError(
+			"Failed to read package",
+			fmt.Sprintf("DSM gave no answer for package %q.", name),
+		)
 		return
 	}
 
@@ -217,12 +327,18 @@ func (p *PackageResource) Read(
 	// empty case meant a Package Center auto-update left state asserting the old
 	// version forever, and `tofu plan` stayed clean while the NAS had moved on.
 	var version string
-	if pkg != nil && pkg.Version != "" {
+	if pkg.Version != "" {
 		version = pkg.Version
 	} else if pkgInfo.Version != "" {
 		version = pkgInfo.Version
 	}
 	data.Version = types.StringValue(version)
+
+	// An import leaves this unset. It lives only in state, so it takes the
+	// default, which is what configuration has unless it says otherwise.
+	if data.DeletionProtection.IsNull() {
+		data.DeletionProtection = types.BoolValue(true)
+	}
 
 	if data.URL.IsNull() || data.URL.IsUnknown() {
 		if pkgInfo.Link != "" {
@@ -249,6 +365,20 @@ func (p *PackageResource) Delete(
 	}
 
 	packageName := data.Name.ValueString()
+	// Null is state from before the attribute existed, destroyed without a
+	// refresh: it counts as protected, which is the default.
+	if data.DeletionProtection.IsNull() || data.DeletionProtection.ValueBool() {
+		resp.Diagnostics.AddError(
+			"Package is protected from deletion",
+			fmt.Sprintf(
+				"Destroying or replacing %q would uninstall it, which can remove the data it owns. If that is "+
+					"intended, set deletion_protection = false, apply, and try again. To stop managing it and keep "+
+					"it installed, remove it from state instead (terraform state rm, or a removed block).",
+				packageName,
+			),
+		)
+		return
+	}
 	_, err := p.client.PackageUninstall(ctx, core.PackageUninstallRequest{
 		ID: packageName,
 	})
@@ -285,6 +415,8 @@ func (p *PackageResource) Schema(
 		MarkdownDescription: `Manages packages on a Synology NAS using the Package Center API.
 
 Install, configure, and manage Synology packages with optional wizard configuration for initial setup.
+
+**The resource refuses to be destroyed while ` + "`deletion_protection`" + ` is ` + "`true`" + `, which is the default.** Destroying a package uninstalls it, which can remove the data it owns, and so does any change that replaces it, such as a new ` + "`version`" + `. Set it to ` + "`false`" + ` and apply before destroying or replacing the package. To stop managing a package without uninstalling it, use ` + "`terraform state rm`" + ` or a ` + "`removed`" + ` block.
 
 ## Example Usage
 
@@ -406,6 +538,14 @@ resource "synology_core_package" "docker" {
 				Computed: true,
 				Default:  booldefault.StaticBool(true),
 			},
+			"deletion_protection": schema.BoolAttribute{
+				MarkdownDescription: "Refuse to destroy or replace the package. Defaults to `true`. Both uninstall the " +
+					"package, which can remove the data it owns, so this must be set to `false`, and applied, before " +
+					"either is allowed.",
+				Optional: true,
+				Computed: true,
+				Default:  booldefault.StaticBool(true),
+			},
 		},
 	}
 }
@@ -462,4 +602,13 @@ func (p *PackageResource) ImportState(
 	if pkgInfo.Link != "" {
 		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("url"), pkgInfo.Link)...)
 	}
+}
+
+// ImportID implements resourcewrap.ImportIDer: the resource is imported by
+// its name.
+func (*PackageResource) ImportID(
+	ctx context.Context,
+	state tfsdk.State,
+) (string, diag.Diagnostics) {
+	return util.ImportIDFrom(ctx, state, "name")
 }

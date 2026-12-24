@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -27,11 +28,26 @@ type Call struct {
 	Params map[string]any
 	// Raw are the parameters exactly as sent.
 	Raw map[string]string
+	// Files are the files uploaded with the call, and FileNames their names,
+	// by form field.
+	Files     map[string][]byte
+	FileNames map[string]string
 }
 
 // Handler answers one API method: the "data" of the answer, or a non-zero DSM
 // error code.
 type Handler func(c Call) (data any, code int)
+
+// File, returned by a Handler as its data, is sent as the raw body of the
+// reply, as DSM sends a file to download.
+type File []byte
+
+// maxRequestBytes bounds the size of a request the server reads.
+const maxRequestBytes = 64 << 20
+
+// LostReply, returned by a Handler as its code, closes the connection instead
+// of answering: the call was carried out, but its reply never arrives.
+const LostReply = -1
 
 // Server is a stand-in DSM.
 type Server struct {
@@ -41,8 +57,12 @@ type Server struct {
 	handlers map[string]Handler
 	versions map[string]int
 	// plain names the APIs listed as not taking JSON parameters.
-	plain map[string]bool
-	calls []Call
+	plain  map[string]bool
+	calls  []Call
+	logins []Call
+	// model and serial are what SYNO.Core.System info reports, unless a
+	// handler for it is registered.
+	model, serial string
 }
 
 // New starts a server that is closed when the test ends. It also clears the
@@ -53,16 +73,26 @@ type Server struct {
 func New(t testing.TB) *Server {
 	t.Helper()
 	for _, name := range []string{
-		"SYNOLOGY_HOST", "SYNOLOGY_USER", "SYNOLOGY_PASSWORD", "SYNOLOGY_OTP_SECRET",
-		"SYNOLOGY_SKIP_CERT_CHECK", "SYNOLOGY_SESSION_CACHE", "SYNOLOGY_SESSION_CACHE_PATH",
+		"SYNOLOGY_HOST", "SYNOLOGY_USER", "SYNOLOGY_PASSWORD", "SYNOLOGY_PASSWORD_FILE", "SYNOLOGY_OTP_SECRET",
+		"SYNOLOGY_SKIP_CERT_CHECK", "SYNOLOGY_CA_FILE", "SYNOLOGY_TLS_SPKI_SHA256",
+		"SYNOLOGY_SESSION_CACHE", "SYNOLOGY_SESSION_CACHE_PATH",
+		"SYNOLOGY_ALLOW_SCRIPT_TASKS", "SYNOLOGY_ALLOW_ROOT_TASKS", "SYNOLOGY_ALLOW_NAS_REBIND",
+		"SYNOLOGY_ACC_EXTERNAL", "SYNOLOGY_ACC_WRITE_PREFIX", "SYNOLOGY_ACC_WRITE_SETTINGS", "SYNOLOGY_ACC_WRITE_ALLOW",
 	} {
 		t.Setenv(name, "")
 	}
 
 	s := &Server{
-		handlers: map[string]Handler{},
-		versions: map[string]int{},
+		handlers: map[string]Handler{"SYNO.Core.System info": nil},
+		versions: map[string]int{"SYNO.Core.System": 1},
 		plain:    map[string]bool{},
+		model:    "DS-TEST",
+		serial:   "TEST0000001",
+	}
+	s.handlers["SYNO.Core.System info"] = func(Call) (any, int) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return map[string]any{"model": s.model, "serial": s.serial}, 0
 	}
 	s.Server = httptest.NewTLSServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.Close)
@@ -70,15 +100,22 @@ func New(t testing.TB) *Server {
 }
 
 // ProviderConfig is a provider block that points the provider at the server.
+// It turns certificate checks off: the server's certificate is self-signed.
 func (s *Server) ProviderConfig() string {
+	return s.ProviderBlock("skip_cert_check = true")
+}
+
+// ProviderBlock is a provider block that points the provider at the server,
+// with the given arguments added.
+func (s *Server) ProviderBlock(arguments string) string {
 	return fmt.Sprintf(`
 provider "synology" {
-  host            = %q
-  user            = "terraform"
-  password        = "not-a-real-password"
-  skip_cert_check = true
+  host     = %q
+  user     = "terraform"
+  password = "not-a-real-password"
+  %s
 }
-`, s.URL)
+`, s.URL, arguments)
 }
 
 func key(api, method string) string { return api + " " + method }
@@ -103,6 +140,14 @@ func (s *Server) SetPlainFormat(api string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.plain[api] = true
+}
+
+// SetIdentity changes the model and serial number the server reports, as
+// another NAS behind the same address would.
+func (s *Server) SetIdentity(model, serial string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.model, s.serial = model, serial
 }
 
 // SetVersion sets the newest version the server lists for an API.
@@ -136,6 +181,14 @@ func (s *Server) Calls(api, method string) []Call {
 		}
 	}
 	return out
+}
+
+// Logins returns the sign-ins received, oldest first. Their parameters are
+// as sent: "account" and "passwd" among them.
+func (s *Server) Logins() []Call {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]Call(nil), s.logins...)
 }
 
 // Reset forgets the calls received so far.
@@ -222,16 +275,49 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if err := r.ParseForm(); err != nil {
+	// No test sends more than this; a bigger request is refused rather than
+	// read into memory.
+	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBytes)
+
+	// An upload sends every parameter, and the file, as multipart form
+	// data; any other call as a URL query or form.
+	files := map[string][]byte{}
+	fileNames := map[string]string{}
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+		// #nosec G120 -- the body is limited by http.MaxBytesReader above.
+		if err := r.ParseMultipartForm(maxRequestBytes); err != nil {
+			writeError(w, 101)
+			return
+		}
+		for field, headers := range r.MultipartForm.File {
+			for _, h := range headers {
+				f, err := h.Open()
+				if err != nil {
+					writeError(w, 101)
+					return
+				}
+				b, err := io.ReadAll(f)
+				_ = f.Close()
+				if err != nil {
+					writeError(w, 101)
+					return
+				}
+				files[field] = b
+				fileNames[field] = h.Filename
+			}
+		}
+	} else if err := r.ParseForm(); err != nil {
 		writeError(w, 101)
 		return
 	}
 
 	c := Call{
-		API:    r.Form.Get("api"),
-		Method: r.Form.Get("method"),
-		Params: map[string]any{},
-		Raw:    map[string]string{},
+		API:       r.Form.Get("api"),
+		Method:    r.Form.Get("method"),
+		Params:    map[string]any{},
+		Raw:       map[string]string{},
+		Files:     files,
+		FileNames: fileNames,
 	}
 	c.Version, _ = strconv.Atoi(r.Form.Get("version"))
 	s.mu.Lock()
@@ -263,6 +349,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 
 	switch key(c.API, c.Method) {
 	case "SYNO.API.Auth login":
+		s.mu.Lock()
+		s.logins = append(s.logins, c)
+		s.mu.Unlock()
 		writeData(w, map[string]any{
 			"sid": "test-sid", "synotoken": "test-token", "did": "test-did",
 		})
@@ -291,8 +380,21 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data, code := h(c)
+	if code == LostReply {
+		if hijacker, ok := w.(http.Hijacker); ok {
+			if conn, _, err := hijacker.Hijack(); err == nil {
+				_ = conn.Close()
+			}
+		}
+		return
+	}
 	if code != 0 {
 		writeError(w, code)
+		return
+	}
+	if f, ok := data.(File); ok {
+		w.Header().Set("Content-Type", "application/octet-stream")
+		_, _ = w.Write(f)
 		return
 	}
 	writeData(w, data)

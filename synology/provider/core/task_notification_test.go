@@ -39,7 +39,7 @@ func TestGetTaskRequestMapsNotifications(t *testing.T) {
 
 func TestUpdateWritesNotificationsToState(t *testing.T) {
 	ctx := context.Background()
-	provider := &TaskResource{client: &stubTaskNotificationUpdateAPI{}}
+	provider := &TaskResource{options: allowAllTasks, client: &stubTaskNotificationUpdateAPI{}}
 	schemaResp := &resource.SchemaResponse{}
 	provider.Schema(ctx, resource.SchemaRequest{}, schemaResp)
 	if schemaResp.Diagnostics.HasError() {

@@ -2,12 +2,15 @@
 page_title: "Virtualization: synology_virtualization_image"
 subcategory: "Virtualization"
 description: |-
-  A image on the Synology NAS Imagestation.
+  An image in Virtual Machine Manager (Virtual Machine Manager > Image).
+  Import it by its ID or its name. DSM does not say where an image came from, so the first plan after an import records the path, content, content_base64 or url configuration gives without uploading the image again.
 ---
 
 # Virtualization: Image (Resource)
 
-A image on the Synology NAS Imagestation.
+An image in Virtual Machine Manager (Virtual Machine Manager > Image).
+
+Import it by its ID or its name. DSM does not say where an image came from, so the first plan after an import records the `path`, `content`, `content_base64` or `url` configuration gives without uploading the image again.
 
 
 
@@ -16,8 +19,8 @@ A image on the Synology NAS Imagestation.
 
 ### Required
 
-- `image_type` (String) The image type. (disk/vdsm/iso)
-- `name` (String) Name of the image to upload to the Synology DSM.
+- `image_type` (String) The image type. (disk/vdsm/iso) Changing it replaces the image.
+- `name` (String) Name of the image to upload to the Synology DSM. Changing it replaces the image.
 
 ### Optional
 
@@ -33,3 +36,12 @@ A image on the Synology NAS Imagestation.
 
 - `id` (String) The ID of the image.
 - `used_size` (Number) The size of the image in bytes as reported by the server. Changes to this value indicate the image needs replacing.
+
+## Import
+
+Import is supported using the following syntax:
+
+```shell
+# Import by the image's ID, or by its name when no other image has it.
+terraform import synology_virtualization_image.ubuntu ubuntu-24.04.iso
+```

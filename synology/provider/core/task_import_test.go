@@ -74,14 +74,19 @@ func TestTask_ImportAndRead(t *testing.T) {
 		},
 	})
 	// The weekdays are spelled as a range here and as a list by DSM.
-	config := s.ProviderConfig() + fmt.Sprintf(`
+	config := s.ProviderBlock(
+		"skip_cert_check = true\n  allow_script_tasks = true\n  allow_root_tasks = true",
+	) + fmt.Sprintf(
+		`
 resource "synology_core_task" "dump" {
   name     = "nightly dump"
   user     = "root"
   script   = %q
   schedule = "30 2 * * 1-5"
 }
-`, script)
+`,
+		script,
+	)
 	const addr = "synology_core_task.dump"
 
 	r.UnitTest(t, r.TestCase{

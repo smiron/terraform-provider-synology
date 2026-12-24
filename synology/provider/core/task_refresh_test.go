@@ -198,7 +198,7 @@ func TestTaskRefresh(t *testing.T) {
 // result".
 func TestUpdate_WritesScriptScheduleAndUserToState(t *testing.T) {
 	ctx := context.Background()
-	p := &TaskResource{client: stubTaskUpdateAPI{}}
+	p := &TaskResource{options: allowAllTasks, client: stubTaskUpdateAPI{}}
 
 	var schemaResp resource.SchemaResponse
 	p.Schema(ctx, resource.SchemaRequest{}, &schemaResp)

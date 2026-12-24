@@ -2,12 +2,12 @@
 page_title: "Filestation: synology_filestation_iso"
 subcategory: "Filestation"
 description: |-
-  A file on the Synology NAS Filestation.
+  An ISO image built from the given files and uploaded to File Station, for example to attach to a virtual machine.
 ---
 
 # Filestation: Iso (Resource)
 
-A file on the Synology NAS Filestation.
+An ISO image built from the given files and uploaded to File Station, for example to attach to a virtual machine.
 
 
 
@@ -17,7 +17,7 @@ A file on the Synology NAS Filestation.
 ### Required
 
 - `files` (Attributes List) A map of target file paths and the file content to add to the ISO file. (see [below for nested schema](#nestedatt--files))
-- `path` (String) The path on the synology server to upload the ISO file.
+- `path` (String) The path on the synology server to upload the ISO file. Changing it replaces the image.
 - `volume_name` (String) The name of the volume for the iso partition where the files are stored.
 
 ### Optional
@@ -30,13 +30,19 @@ A file on the Synology NAS Filestation.
 - `access_time` (String) The time the file was last accessed.
 - `change_time` (String) The time the file was last changed.
 - `create_time` (String) The time the file was created.
+- `md5` (String) The MD5 hash of the built image, as uploaded.
 - `modified_time` (String) The time the file was last modified.
 - `real_path` (String) The real path of the folder.
+- `size` (Number) The size of the built image in bytes.
 
 <a id="nestedatt--files"></a>
 ### Nested Schema for `files`
 
 Required:
 
-- `content` (String) The content of the file to be uploaded.
 - `path` (String) The path of the file to be uploaded.
+
+Optional:
+
+- `content` (String) The file's content, as text. Exactly one of `content` and `content_base64` is required.
+- `content_base64` (String) The file's content, base64-encoded, for content that is not text.

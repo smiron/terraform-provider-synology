@@ -10,17 +10,22 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework-validators/setvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/setplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/synology-community/go-synology"
+	"github.com/synology-community/terraform-provider-synology/synology/providerdata"
+	"github.com/synology-community/terraform-provider-synology/synology/util"
 	"github.com/synology-community/terraform-provider-synology/synology/webapi"
 )
 
@@ -77,6 +82,7 @@ type UserResourceModel struct {
 	Groups               types.Set    `tfsdk:"groups"`
 	PasswordWO           types.String `tfsdk:"password_wo"`
 	PasswordWOVersion    types.Int64  `tfsdk:"password_wo_version"`
+	DeletionProtection   types.Bool   `tfsdk:"deletion_protection"`
 }
 
 // userInfo is a user as SYNO.Core.User returns it.
@@ -102,6 +108,10 @@ func NewUserResource() resource.Resource {
 
 type UserResource struct {
 	client synology.Api
+	// options are the provider's settings; configured says whether they
+	// have been read, which ModifyPlan needs to know.
+	options    providerdata.Options
+	configured bool
 }
 
 // Metadata implements resource.Resource.
@@ -125,6 +135,10 @@ func (r *UserResource) Schema(
 An argument that is left out is not managed: the user keeps the value it has. That includes ` + "`groups`" + `: leave it out to manage membership elsewhere.
 
 The password is write-only: it is sent to DSM and never stored in state, so it needs Terraform 1.11 or later. It is required to create a user and is not needed to import one.
+
+**The resource refuses to be destroyed while ` + "`deletion_protection`" + ` is ` + "`true`" + `, which is the default.** Destroying a user deletes the account, and with it the user's home folder when the user home service is on. Set it to ` + "`false`" + ` and apply before destroying. To stop managing a user without deleting it, use ` + "`terraform state rm`" + ` or a ` + "`removed`" + ` block.
+
+The account the provider signs in with is never deleted, renamed, disabled, given an expiry date or a new password, or removed from ` + "`administrators`" + `: the provider could not sign in or manage DSM afterwards.
 `,
 
 		Attributes: map[string]schema.Attribute{
@@ -225,6 +239,13 @@ The password is write-only: it is sent to DSM and never stored in state, so it n
 				MarkdownDescription: "Change this number to send `password_wo` to DSM again, to change the password.",
 				Optional:            true,
 			},
+			"deletion_protection": schema.BoolAttribute{
+				MarkdownDescription: "Refuse to destroy the user. Defaults to `true`. Destroying a user deletes the " +
+					"account and its home folder, so this must be set to `false`, and applied, before a destroy is allowed.",
+				Optional: true,
+				Computed: true,
+				Default:  booldefault.StaticBool(true),
+			},
 		},
 	}
 }
@@ -236,6 +257,8 @@ func (r *UserResource) Configure(
 	resp *resource.ConfigureResponse,
 ) {
 	r.client = configureClient(req.ProviderData, &resp.Diagnostics)
+	r.options = providerdata.OptionsOf(req.ProviderData)
+	r.configured = r.client != nil
 }
 
 // ModifyPlan implements resource.ResourceWithModifyPlan. The id is the name,
@@ -246,6 +269,29 @@ func (r *UserResource) ModifyPlan(
 	req resource.ModifyPlanRequest,
 	resp *resource.ModifyPlanResponse,
 ) {
+	// A change that would lock the provider out of its own account is
+	// refused here, and again in Update and Delete.
+	if r.configured && !req.State.Raw.IsNull() {
+		var state, config UserResourceModel
+		resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+		var plan *UserResourceModel
+		sendPassword := false
+		if !req.Plan.Raw.IsNull() {
+			plan = &UserResourceModel{}
+			resp.Diagnostics.Append(req.Plan.Get(ctx, plan)...)
+			resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
+			sendPassword = !config.PasswordWO.IsNull() &&
+				!plan.PasswordWOVersion.Equal(state.PasswordWOVersion)
+		}
+		if resp.Diagnostics.HasError() {
+			return
+		}
+		refuseOwnAccountChanges(&resp.Diagnostics, state.Name.ValueString(),
+			ownAccountChanges(ctx, r.options, state, plan, sendPassword))
+		if resp.Diagnostics.HasError() {
+			return
+		}
+	}
 	if req.Plan.Raw.IsNull() {
 		return
 	}
@@ -697,6 +743,7 @@ func (r *UserResource) Read(
 	req resource.ReadRequest,
 	resp *resource.ReadResponse,
 ) {
+	ctx = webapi.Repeatable(ctx)
 	var state UserResourceModel
 	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
 	if resp.Diagnostics.HasError() {
@@ -720,6 +767,11 @@ func (r *UserResource) Read(
 	}
 
 	state.apply(info, groups)
+	// An import leaves this unset. It lives only in state, so it takes the
+	// default, which is what configuration has unless it says otherwise.
+	if state.DeletionProtection.IsNull() {
+		state.DeletionProtection = types.BoolValue(true)
+	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
@@ -754,6 +806,11 @@ func (r *UserResource) Update(
 	original := state.Name.ValueString()
 	// A changed version number is the request to send the password again.
 	sendPassword := !password.IsNull() && !plan.PasswordWOVersion.Equal(state.PasswordWOVersion)
+	refuseOwnAccountChanges(&resp.Diagnostics, original,
+		ownAccountChanges(ctx, r.options, state, &plan, sendPassword))
+	if resp.Diagnostics.HasError() {
+		return
+	}
 
 	current, found, err := r.get(ctx, state.ID.ValueString())
 	if err != nil {
@@ -829,6 +886,25 @@ func (r *UserResource) Delete(
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	refuseOwnAccountChanges(&resp.Diagnostics, state.ID.ValueString(),
+		ownAccountChanges(ctx, r.options, state, nil, false))
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	// Null is state from before the attribute existed, destroyed without a
+	// refresh: it counts as protected, which is the default.
+	if state.DeletionProtection.IsNull() || state.DeletionProtection.ValueBool() {
+		resp.Diagnostics.AddError(
+			"User is protected from deletion",
+			fmt.Sprintf(
+				"Destroying %q would delete the account and its home folder. If that is intended, set "+
+					"deletion_protection = false, apply, and destroy again. To stop managing it and keep the "+
+					"account, remove it from state instead (terraform state rm, or a removed block).",
+				state.ID.ValueString(),
+			),
+		)
+		return
+	}
 
 	err := webapi.Write(func() error {
 		_, callErr := webapi.Call(ctx, r.client, userAPI, "delete", 1, webapi.Params{
@@ -850,4 +926,10 @@ func (r *UserResource) ImportState(
 	resp *resource.ImportStateResponse,
 ) {
 	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
+}
+
+// ImportID implements resourcewrap.ImportIDer: the resource is imported by
+// its id.
+func (*UserResource) ImportID(ctx context.Context, state tfsdk.State) (string, diag.Diagnostics) {
+	return util.ImportIDFrom(ctx, state, "id")
 }

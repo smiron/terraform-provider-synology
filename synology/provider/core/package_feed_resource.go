@@ -4,12 +4,18 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/synology-community/go-synology"
 	"github.com/synology-community/go-synology/pkg/api/core"
+	"github.com/synology-community/terraform-provider-synology/synology/util"
+	"github.com/synology-community/terraform-provider-synology/synology/webapi"
 )
 
 type PackageFeedResourceModel struct {
@@ -56,6 +62,37 @@ func (p *PackageFeedResource) Create(
 	if err != nil {
 		resp.Diagnostics.AddError("Failed to create package feed", err.Error())
 		return
+	}
+	// Read back until DSM lists the feed with its URL.
+	listed, listErr := webapi.Settle(ctx, func(ctx context.Context) (bool, error) {
+		feeds, err := p.client.PackageFeedList(ctx)
+		if err != nil {
+			return false, err
+		}
+		for _, feed := range feeds.Items {
+			if feed.Name == feedName && feed.Feed == feedURL {
+				return true, nil
+			}
+		}
+		return false, nil
+	})
+	if !listed {
+		detail := fmt.Sprintf(
+			"DSM accepted package feed %q, but does not list it with URL %q.",
+			feedName,
+			feedURL,
+		)
+		if listErr != nil {
+			detail = fmt.Sprintf(
+				"DSM accepted package feed %q, but reading it back failed: %v",
+				feedName,
+				listErr,
+			)
+		}
+		resp.Diagnostics.AddWarning(
+			"Package feed not verified",
+			detail+" The next plan will show what DSM has.",
+		)
 	}
 
 	// Save data into Terraform state
@@ -107,6 +144,7 @@ func (p *PackageFeedResource) Read(
 	req resource.ReadRequest,
 	resp *resource.ReadResponse,
 ) {
+	ctx = webapi.Repeatable(ctx)
 	var data PackageFeedResourceModel
 
 	// Read Terraform configuration data into the model
@@ -161,13 +199,20 @@ func (p *PackageFeedResource) Schema(
 
 		Attributes: map[string]schema.Attribute{
 			"name": schema.StringAttribute{
-				MarkdownDescription: "The name of the package feed.",
+				MarkdownDescription: "The name of the package feed. Changing it replaces the feed.",
 				Required:            true,
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.RequiresReplace(),
+				},
 			},
 			"url": schema.StringAttribute{
-				MarkdownDescription: "The URL to the package feed.",
+				MarkdownDescription: "The URL to the package feed. Changing it replaces the feed.",
 				Optional:            true,
 				Computed:            true,
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+					stringplanmodifier.RequiresReplace(),
+				},
 			},
 		},
 	}
@@ -240,4 +285,13 @@ func (p *PackageFeedResource) ImportState(
 
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("name"), req.ID)...)
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("url"), foundURL)...)
+}
+
+// ImportID implements resourcewrap.ImportIDer: the resource is imported by
+// its name.
+func (*PackageFeedResource) ImportID(
+	ctx context.Context,
+	state tfsdk.State,
+) (string, diag.Diagnostics) {
+	return util.ImportIDFrom(ctx, state, "name")
 }

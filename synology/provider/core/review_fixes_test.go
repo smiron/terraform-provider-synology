@@ -41,6 +41,11 @@ func TestUser_NullGroupIsRefused(t *testing.T) {
 				Config:      s.ProviderConfig() + `variable "extra" { default = null }` + "\n" + config(`["family", var.extra]`)[len(s.ProviderConfig()):],
 				ExpectError: regexp.MustCompile(`(?i)null`),
 			},
+			{
+				// The import left the user protected from deletion: lift
+				// it, so that the test can destroy the user when it ends.
+				Config: config(`["family"]`),
+			},
 		},
 	})
 	// No leave_group was sent. (The groups themselves cannot be checked
@@ -56,9 +61,11 @@ func TestUser_UnknownFieldIsNotAMissingUser(t *testing.T) {
 	s := webapitest.New(t)
 	f := newFakeAccounts(s)
 	f.addUser(map[string]any{"name": "ana", "description": "Ana"})
+	// An imported user is protected from deletion, as the default has it.
 	config := userConfig(s, `
-		name        = "ana"
-		description = "Ana"
+		name                = "ana"
+		description         = "Ana"
+		deletion_protection = true
 	`)
 
 	r.UnitTest(t, r.TestCase{
@@ -83,6 +90,13 @@ func TestUser_UnknownFieldIsNotAMissingUser(t *testing.T) {
 				ConfigPlanChecks: r.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
 					plancheck.ExpectEmptyPlan(),
 				}},
+			},
+			{
+				// Let the test destroy the user when it ends.
+				Config: userConfig(s, `
+					name        = "ana"
+					description = "Ana"
+				`),
 			},
 		},
 	})
@@ -158,7 +172,11 @@ func TestRename_IsRecordedWhenALaterStepFails(t *testing.T) {
 			TerraformVersionChecks:   writeOnly,
 			Steps: []r.TestStep{
 				{
-					Config:             userConfig(s, `name = "ana"`),
+					// An imported user is protected from deletion.
+					Config: userConfig(
+						s,
+						"name = \"ana\"\n deletion_protection = true",
+					),
 					ResourceName:       userAddr,
 					ImportState:        true,
 					ImportStateId:      "ana",
@@ -166,17 +184,27 @@ func TestRename_IsRecordedWhenALaterStepFails(t *testing.T) {
 				},
 				{
 					// Renamed, then the group DSM does not have fails.
-					Config:      userConfig(s, "name = \"ana.maria\"\n groups = [\"nope\"]"),
+					Config: userConfig(
+						s,
+						"name = \"ana.maria\"\n groups = [\"nope\"]\n deletion_protection = true",
+					),
 					ExpectError: regexp.MustCompile(`Failed to set the user's groups`),
 				},
 				{
 					// The join failed, so the user is in no group, as
 					// configuration now says: nothing to do. Without the
 					// rename in state this would plan to create the user.
-					Config: userConfig(s, "name = \"ana.maria\"\n groups = []"),
+					Config: userConfig(
+						s,
+						"name = \"ana.maria\"\n groups = []\n deletion_protection = true",
+					),
 					ConfigPlanChecks: r.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
 						plancheck.ExpectEmptyPlan(),
 					}},
+				},
+				{
+					// Let the test destroy the user when it ends.
+					Config: userConfig(s, "name = \"ana.maria\"\n groups = []"),
 				},
 			},
 		})

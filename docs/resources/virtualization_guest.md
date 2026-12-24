@@ -4,6 +4,9 @@ subcategory: "Virtualization"
 description: |-
   Manages virtual machines on Synology Virtual Machine Manager.
   Create and configure virtual machines with custom CPU, memory, disk, and network settings. Supports ISO mounting for installation and cloud-init.
+  A guest is never replaced, and never powered off to change it. The name, description and autostart change in place. The CPUs, the memory and the serial console can only change while the guest is off: the plan warns, and the apply fails without changing anything, while it runs. Shut the guest down and apply again; with run = true it is then started. A change to the disks, the networks, the storage or the type is an error: make it in Virtual Machine Manager, then update the configuration.
+  Destroying a guest deletes its disks, and powers it off first. It is refused while deletion_protection is true, the default.
+  A Virtual DSM (type = "vdsm") cannot be created here. Create it in Virtual Machine Manager and import it.
   Example Usage
   
   resource "synology_virtualization_guest" "ubuntu_vm" {
@@ -37,6 +40,12 @@ description: |-
 Manages virtual machines on Synology Virtual Machine Manager.
 
 Create and configure virtual machines with custom CPU, memory, disk, and network settings. Supports ISO mounting for installation and cloud-init.
+
+**A guest is never replaced, and never powered off to change it.** The name, description and autostart change in place. The CPUs, the memory and the serial console can only change while the guest is off: the plan warns, and the apply fails without changing anything, while it runs. Shut the guest down and apply again; with `run = true` it is then started. A change to the disks, the networks, the storage or the type is an error: make it in Virtual Machine Manager, then update the configuration.
+
+**Destroying a guest deletes its disks**, and powers it off first. It is refused while `deletion_protection` is `true`, the default.
+
+A Virtual DSM (`type = "vdsm"`) cannot be created here. Create it in Virtual Machine Manager and import it.
 
 ## Example Usage
 
@@ -82,8 +91,36 @@ resource "synology_virtualization_guest" "foo" {
   }
 
   disk {
-    create_type = 0
-    size        = 20000
+    size = 20000
+  }
+}
+
+# A Virtual DSM made in Virtual Machine Manager: import it by its name.
+import {
+  to = synology_virtualization_guest.vdsm
+  id = "virtual-dsm"
+}
+
+resource "synology_virtualization_guest" "vdsm" {
+  name           = "virtual-dsm"
+  type           = "vdsm"
+  storage_name   = "Storage 1"
+  autorun        = "last_state"
+  serial_console = true
+  run            = true
+
+  vcpu_num  = 2
+  vram_size = 4096
+
+  network {
+    name = "Default VM Network"
+    mac  = "02:00:00:00:00:01"
+  }
+
+  # The data disk only. The disks VMM adds for the system are in
+  # system_disk_sizes.
+  disk {
+    size = 102400
   }
 }
 ```
@@ -93,22 +130,28 @@ resource "synology_virtualization_guest" "foo" {
 
 ### Required
 
-- `name` (String) Name of the guest to upload to the Synology DSM.
+- `name` (String) The guest's name. Changing it renames the guest.
 
 ### Optional
 
-- `disk` (Block Set) Disks of the guest. (see [below for nested schema](#nestedblock--disk))
+- `autorun` (String) Whether the guest starts when its host does: `off`, `on`, or `last_state` to start it if it was running. Left out, it is not managed.
+- `deletion_protection` (Boolean) Refuse to destroy the guest. Defaults to `true`. Destroying a guest deletes its disks, so this must be set to `false`, and applied, before a destroy is allowed.
+- `description` (String) The guest's description. Left out, it is not managed.
+- `disk` (Block Set) The guest's disks, without the system disks of a Virtual DSM. They cannot be changed here after the guest is created. (see [below for nested schema](#nestedblock--disk))
 - `iso` (Block Set) Mounted ISO files for guest. (see [below for nested schema](#nestedblock--iso))
-- `network` (Block Set) Networks of the guest. (see [below for nested schema](#nestedblock--network))
-- `run` (Boolean) Run the guest.
+- `network` (Block Set) The guest's network interfaces. They cannot be changed here after the guest is created. (see [below for nested schema](#nestedblock--network))
+- `run` (Boolean) `true` starts the guest when it is off, and a guest found off shows as a change. `false`, or left out, never stops a running guest.
+- `serial_console` (Boolean) Whether the guest has a serial console. It can only change while the guest is off. Left out, it is not managed.
 - `storage_id` (String) ID of the storage device.
 - `storage_name` (String) Name of the storage device.
-- `vcpu_num` (Number) Number of virtual CPUs. Set via the API `set` method after creation.
-- `vram_size` (Number) Size of virtual RAM in MB.
+- `type` (String) The kind of guest: `general` (the default) or `vdsm`, a Virtual DSM. It cannot be changed, and a `vdsm` guest can only be imported.
+- `vcpu_num` (Number) Number of virtual CPUs. It can only change while the guest is off.
+- `vram_size` (Number) Size of virtual RAM in MB. It can only change while the guest is off.
 
 ### Read-Only
 
 - `id` (String) The ID of the guest.
+- `system_disk_sizes` (List of Number) The sizes in MB of the disks Virtual Machine Manager adds to a Virtual DSM for its system. They are not part of `disk`. Empty for a general guest.
 
 <a id="nestedblock--disk"></a>
 ### Nested Schema for `disk`
@@ -140,3 +183,12 @@ Optional:
 - `id` (String) ID of the network.
 - `mac` (String) MAC address.
 - `name` (String) Name of the network.
+
+## Import
+
+Import is supported using the following syntax:
+
+```shell
+# A guest is imported by its name.
+terraform import synology_virtualization_guest.vdsm virtual-dsm
+```

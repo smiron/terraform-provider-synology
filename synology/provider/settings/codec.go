@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,6 +29,9 @@ const (
 	kindInt
 	kindString
 	kindStringList
+	// kindStringSet is a set of strings, for values whose order DSM does
+	// not keep.
+	kindStringSet
 )
 
 // codec converts one attribute between Terraform and DSM.
@@ -211,6 +215,9 @@ type intCodec struct {
 	// asString is set where DSM keeps the number as text, such as "80".
 	asString bool
 	lo, hi   *int64
+	// oneOf, if set, lists the only values DSM accepts; noneOf lists values
+	// it must not be given.
+	oneOf, noneOf []int64
 }
 
 func between(lo, hi int64) (*int64, *int64) { return &lo, &hi }
@@ -249,6 +256,10 @@ func (c intCodec) encode(v attr.Value, params, current map[string]any) error {
 }
 
 func (c intCodec) sample(dsm map[string]any) {
+	if len(c.oneOf) > 0 {
+		c.at.sample(dsm, c.encodeValue(c.oneOf[0]))
+		return
+	}
 	n := int64(7)
 	if c.lo != nil && n < *c.lo {
 		n = *c.lo
@@ -261,7 +272,15 @@ func (c intCodec) sample(dsm map[string]any) {
 
 // --- string -----------------------------------------------------------------
 
-type stringCodec struct{ at keyPath }
+type stringCodec struct {
+	at keyPath
+	// pattern, if set, is what a value written must match, and example a
+	// value that matches it.
+	pattern *regexp.Regexp
+	example string
+	// maxLen, if above 0, is the most characters DSM takes.
+	maxLen int
+}
 
 func (c stringCodec) kind() kind              { return kindString }
 func (c stringCodec) keys() []string          { return []string{c.at.String()} }
@@ -287,11 +306,39 @@ func (c stringCodec) encode(v attr.Value, params, current map[string]any) error 
 	if !ok {
 		return fmt.Errorf("%s: %T is not text", c.at, v)
 	}
+	if c.pattern != nil && !c.pattern.MatchString(s.ValueString()) {
+		return fmt.Errorf("%s: %q is not in the form %s", c.at, s.ValueString(), c.example)
+	}
 	c.at.set(params, current, s.ValueString())
 	return nil
 }
 
-func (c stringCodec) sample(dsm map[string]any) { c.at.sample(dsm, "sample") }
+func (c stringCodec) sample(dsm map[string]any) {
+	if c.example != "" {
+		c.at.sample(dsm, c.example)
+		return
+	}
+	c.at.sample(dsm, "sample")
+}
+
+// renamedCodec is text that DSM reports under one key and takes under another.
+type renamedCodec struct {
+	stringCodec
+	// written is the key a write uses.
+	written string
+}
+
+func (c renamedCodec) encode(v attr.Value, params, _ map[string]any) error {
+	s, ok := v.(types.String)
+	if !ok {
+		return fmt.Errorf("%s: %T is not text", c.written, v)
+	}
+	params[c.written] = s.ValueString()
+	return nil
+}
+
+// sampleWritten adds what a write of sample's value sends.
+func (c renamedCodec) sampleWritten(dsm map[string]any) { dsm[c.written] = "sample" }
 
 // --- enum -------------------------------------------------------------------
 
@@ -479,3 +526,299 @@ func anyKey(dsm map[string]any, keys ...string) bool {
 	}
 	return false
 }
+
+// --- algorithms DSM lists with a flag ---------------------------------------
+
+// algorithmsCodec is a list of algorithms that DSM reports as every
+// algorithm it supports, each an object with its name and whether it is in
+// use, and that it takes back as the names to use. The attribute is the
+// names in use.
+type algorithmsCodec struct{ at keyPath }
+
+func (c algorithmsCodec) kind() kind              { return kindStringSet }
+func (c algorithmsCodec) keys() []string          { return []string{c.at.String()} }
+func (c algorithmsCodec) allowed() []string       { return nil }
+func (c algorithmsCodec) bounds() (lo, hi *int64) { return nil, nil }
+
+// supported reads DSM's list: every name, and the names in use.
+func (c algorithmsCodec) supported(dsm map[string]any) (all, inUse []string, ok bool, err error) {
+	raw, found := c.at.get(dsm)
+	if !found || raw == nil {
+		return nil, nil, false, nil
+	}
+	items, isList := raw.([]any)
+	if !isList {
+		return nil, nil, false, fmt.Errorf("%s: %v (%T) is not a list", c.at, raw, raw)
+	}
+	for i, item := range items {
+		// A bare name is taken as an algorithm in use.
+		if name, isText := item.(string); isText {
+			all = append(all, name)
+			inUse = append(inUse, name)
+			continue
+		}
+		obj, isObj := item.(map[string]any)
+		name, isText := obj["name"].(string)
+		if !isObj || !isText {
+			return nil, nil, false, fmt.Errorf("%s[%d]: %v is not an algorithm", c.at, i, item)
+		}
+		all = append(all, name)
+		if obj["in_use"] == true {
+			inUse = append(inUse, name)
+		}
+	}
+	return all, inUse, true, nil
+}
+
+func (c algorithmsCodec) decode(dsm map[string]any) (attr.Value, error) {
+	_, inUse, ok, err := c.supported(dsm)
+	if err != nil || !ok {
+		return types.SetNull(types.StringType), err
+	}
+	elems := make([]attr.Value, len(inUse))
+	for i, name := range inUse {
+		elems[i] = types.StringValue(name)
+	}
+	return types.SetValueMust(types.StringType, elems), nil
+}
+
+func (c algorithmsCodec) encode(v attr.Value, params, current map[string]any) error {
+	l, ok := v.(types.Set)
+	if !ok {
+		return fmt.Errorf("%s: %T is not a set", c.at, v)
+	}
+	all, _, listed, err := c.supported(current)
+	if err != nil {
+		return err
+	}
+	out := make([]string, 0, len(l.Elements()))
+	for i, e := range l.Elements() {
+		s, ok := e.(types.String)
+		if !ok || s.IsNull() || s.IsUnknown() {
+			return fmt.Errorf("%s[%d] is not text", c.at, i)
+		}
+		if listed && !slices.Contains(all, s.ValueString()) {
+			return fmt.Errorf(
+				"%s: this DSM does not support %q; it supports %s",
+				c.at, s.ValueString(), strings.Join(all, ", "),
+			)
+		}
+		out = append(out, s.ValueString())
+	}
+	if len(out) == 0 {
+		return fmt.Errorf("%s: at least one algorithm is needed", c.at)
+	}
+	c.at.set(params, current, out)
+	return nil
+}
+
+func (c algorithmsCodec) sample(dsm map[string]any) {
+	c.at.sample(dsm, []any{
+		map[string]any{
+			"name":             "sample",
+			"in_use":           true,
+			"hardware_support": false,
+			"security_level":   2,
+		},
+		map[string]any{
+			"name":             "unused",
+			"in_use":           false,
+			"hardware_support": false,
+			"security_level":   0,
+		},
+	})
+}
+
+// sampleWritten adds what a write of sample's value sends: the names in use.
+func (c algorithmsCodec) sampleWritten(dsm map[string]any) { c.at.sample(dsm, []any{"sample"}) }
+
+// --- list of names between slashes ------------------------------------------
+
+// slashListCodec is a list of names that DSM keeps as one string, each name
+// between slashes: "/*.tmp/Thumbs.db/". DSM ignores an empty string, so a
+// list cannot be emptied that way.
+type slashListCodec struct{ at keyPath }
+
+func (c slashListCodec) kind() kind              { return kindStringList }
+func (c slashListCodec) keys() []string          { return []string{c.at.String()} }
+func (c slashListCodec) allowed() []string       { return nil }
+func (c slashListCodec) bounds() (lo, hi *int64) { return nil, nil }
+
+func (c slashListCodec) decode(dsm map[string]any) (attr.Value, error) {
+	raw, ok := c.at.get(dsm)
+	if !ok || raw == nil {
+		return types.ListNull(types.StringType), nil
+	}
+	s, ok := raw.(string)
+	if !ok {
+		return nil, fmt.Errorf("%s: %v (%T) is not text", c.at, raw, raw)
+	}
+	elems := []attr.Value{}
+	for _, name := range strings.Split(strings.Trim(s, "/"), "/") {
+		if name != "" {
+			elems = append(elems, types.StringValue(name))
+		}
+	}
+	return types.ListValueMust(types.StringType, elems), nil
+}
+
+func (c slashListCodec) encode(v attr.Value, params, current map[string]any) error {
+	l, ok := v.(types.List)
+	if !ok {
+		return fmt.Errorf("%s: %T is not a list", c.at, v)
+	}
+	var b strings.Builder
+	for i, e := range l.Elements() {
+		s, ok := e.(types.String)
+		if !ok || s.IsNull() || s.IsUnknown() || s.ValueString() == "" ||
+			strings.Contains(s.ValueString(), "/") {
+			return fmt.Errorf("%s[%d]: each pattern must be text without a slash", c.at, i)
+		}
+		b.WriteString("/" + s.ValueString())
+	}
+	if b.Len() == 0 {
+		return fmt.Errorf(
+			"%s: DSM keeps the patterns it has when given none; to stop using them, turn them off",
+			c.at,
+		)
+	}
+	c.at.set(params, current, b.String()+"/")
+	return nil
+}
+
+func (c slashListCodec) sample(dsm map[string]any) { c.at.sample(dsm, "/sample/") }
+
+// --- a value sent with another ----------------------------------------------
+
+// withCodec is a codec whose writes also carry another key, as DSM has it
+// when configuration does not set it: DSM resets some keys when a related
+// one is written without them.
+type withCodec struct {
+	codec
+	carry keyPath
+}
+
+func (c withCodec) encode(v attr.Value, params, current map[string]any) error {
+	if err := c.codec.encode(v, params, current); err != nil {
+		return err
+	}
+	if _, set := c.carry.get(params); !set {
+		if have, ok := c.carry.get(current); ok {
+			c.carry.set(params, current, have)
+		}
+	}
+	return nil
+}
+
+// --- days of the week as seven flags ----------------------------------------
+
+// weekDays are the days of the week, in the order DSM lists their flags.
+var weekDays = []string{
+	"sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
+}
+
+// weekCodec is a set of days of the week that DSM keeps as a list of seven
+// flags, Sunday first.
+type weekCodec struct{ at keyPath }
+
+func (c weekCodec) kind() kind              { return kindStringSet }
+func (c weekCodec) keys() []string          { return []string{c.at.String()} }
+func (c weekCodec) allowed() []string       { return weekDays }
+func (c weekCodec) bounds() (lo, hi *int64) { return nil, nil }
+
+func (c weekCodec) decode(dsm map[string]any) (attr.Value, error) {
+	raw, ok := c.at.get(dsm)
+	if !ok || raw == nil {
+		return types.SetNull(types.StringType), nil
+	}
+	flags, ok := raw.([]any)
+	if !ok || len(flags) != len(weekDays) {
+		return nil, fmt.Errorf("%s: %v is not a flag for each day of the week", c.at, raw)
+	}
+	elems := []attr.Value{}
+	for i, f := range flags {
+		v, err := boolCodec{at: at("day")}.decode(map[string]any{"day": f})
+		if err != nil {
+			return nil, fmt.Errorf("%s[%d]: %w", c.at, i, err)
+		}
+		if b, isBool := v.(types.Bool); isBool && b.ValueBool() {
+			elems = append(elems, types.StringValue(weekDays[i]))
+		}
+	}
+	return types.SetValueMust(types.StringType, elems), nil
+}
+
+func (c weekCodec) encode(v attr.Value, params, current map[string]any) error {
+	set, ok := v.(types.Set)
+	if !ok {
+		return fmt.Errorf("%s: %T is not a set", c.at, v)
+	}
+	flags := make([]bool, len(weekDays))
+	for _, e := range set.Elements() {
+		s, isText := e.(types.String)
+		i := slices.Index(weekDays, s.ValueString())
+		if !isText || s.IsNull() || s.IsUnknown() || i < 0 {
+			return fmt.Errorf("%s: %v is not a day of the week", c.at, e)
+		}
+		flags[i] = true
+	}
+	c.at.set(params, current, flags)
+	return nil
+}
+
+func (c weekCodec) sample(dsm map[string]any) {
+	c.at.sample(dsm, []any{false, true, false, false, false, false, true})
+}
+
+// --- a folder by its path, kept without the leading slash -------------------
+
+// sharePathCodec is a folder that DSM keeps as its path without the leading
+// slash, such as "media/tftp", and that the attribute shows as the NAS path
+// "/media/tftp". DSM refuses an empty path, so it cannot be cleared.
+type sharePathCodec struct{ at keyPath }
+
+func (c sharePathCodec) kind() kind              { return kindString }
+func (c sharePathCodec) keys() []string          { return []string{c.at.String()} }
+func (c sharePathCodec) allowed() []string       { return nil }
+func (c sharePathCodec) bounds() (lo, hi *int64) { return nil, nil }
+
+func (c sharePathCodec) decode(dsm map[string]any) (attr.Value, error) {
+	raw, ok := c.at.get(dsm)
+	if !ok || raw == nil {
+		return types.StringNull(), nil
+	}
+	s, ok := raw.(string)
+	if !ok {
+		return nil, fmt.Errorf("%s: %v (%T) is not text", c.at, raw, raw)
+	}
+	if s == "" {
+		return types.StringValue(""), nil
+	}
+	return types.StringValue("/" + strings.TrimPrefix(s, "/")), nil
+}
+
+func (c sharePathCodec) encode(v attr.Value, params, current map[string]any) error {
+	s, ok := v.(types.String)
+	if !ok {
+		return fmt.Errorf("%s: %T is not text", c.at, v)
+	}
+	p := s.ValueString()
+	parts := strings.Split(strings.TrimPrefix(p, "/"), "/")
+	valid := strings.HasPrefix(p, "/")
+	for _, part := range parts {
+		if part == "" || part == "." || part == ".." {
+			valid = false
+		}
+	}
+	if !valid {
+		return fmt.Errorf(
+			"%s: %q is not a folder's path on the NAS, such as /media/tftp; DSM keeps a folder once it has one",
+			c.at,
+			p,
+		)
+	}
+	c.at.set(params, current, strings.Join(parts, "/"))
+	return nil
+}
+
+func (c sharePathCodec) sample(dsm map[string]any) { c.at.sample(dsm, "media/tftp") }

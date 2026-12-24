@@ -25,9 +25,22 @@ DSM API: `SYNO.Core.FileServ.FTP`, version 3, methods `get` and `set`. For a set
 
 ### Optional
 
+- `ascii_mode` (Boolean) Allow ASCII transfer mode. (DSM: `enable_ascii`)
+- `bandwidth_limit_enabled` (Boolean) Limit upload and download rates. (DSM: `enable_flow_ctrl`)
 - `enabled` (Boolean) Enable FTP service (no encryption). (DSM: `enable_ftp`)
+- `external_ip` (String) The address reported in passive mode: an IPv4 address, or `default` for the WAN address DSM detects. DSM refuses an empty one. (DSM: `ext_ip`)
+- `external_ip_enabled` (Boolean) Report external_ip to clients in passive mode. (DSM: `use_ext_ip`)
 - `ftps_enabled` (Boolean) Enable FTP SSL/TLS encryption service (FTPS). (DSM: `enable_ftps`)
+- `fxp` (Boolean) Allow FXP (server-to-server transfers). (DSM: `enable_fxp`)
+- `idle_timeout` (Number) Seconds a connection may stay idle, 1 to 7200. (DSM: `timeout`)
+- `max_connections_per_ip` (Number) Connections allowed from one address: 0 for no limit, or 2 to 10. (DSM: `max_conn_per_ip`)
+- `max_download_rate` (Number) Maximum download rate in KB/s; 0 for none. (DSM: `maxdownloadrate`)
+- `max_upload_rate` (Number) Maximum upload rate in KB/s; 0 for none. (DSM: `maxuploadrate`)
+- `modify_time_standard` (String) The time zone of file times clients are told: `utc` or `local`. One of `utc`, `local`. (DSM: `modify_time_std`)
+- `passive_port_range` (String) The ports for passive connections, as `low:high`, such as `55536:55899`. DSM keeps it while passive_ports_custom is false. (DSM: `custom_port`)
+- `passive_ports_custom` (Boolean) Use passive_port_range for passive connections. (DSM: `custom_port_range`)
 - `port` (Number) Port number of the FTP service. (DSM: `portnum`)
+- `utf8_mode` (String) UTF-8 encoding of file names: `disabled`, `auto` or `forced`. One of `disabled`, `auto`, `forced`. (DSM: `utf8_mode`)
 
 ### Read-Only
 

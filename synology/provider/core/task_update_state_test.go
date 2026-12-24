@@ -47,7 +47,7 @@ func (stubTaskUpdateAPI) TaskUpdate(
 func TestUpdate_WritesEnableToState(t *testing.T) {
 	ctx := context.Background()
 
-	p := &TaskResource{client: stubTaskUpdateAPI{}}
+	p := &TaskResource{options: allowAllTasks, client: stubTaskUpdateAPI{}}
 
 	var schemaResp resource.SchemaResponse
 	p.Schema(ctx, resource.SchemaRequest{}, &schemaResp)

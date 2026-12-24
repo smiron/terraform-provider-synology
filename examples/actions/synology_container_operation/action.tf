@@ -7,9 +7,8 @@ terraform {
 }
 
 provider "synology" {
-  # host     = "nas.example.com"
-  # port     = 5001
-  # username = "admin"
+  # host     = "https://nas.example.com:5001"
+  # user     = "admin"
   # password = var.synology_password
 }
 

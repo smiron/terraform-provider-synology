@@ -33,6 +33,8 @@ func TestAccTaskResource_basic(t *testing.T) {
 	}
 	for _, tt := range testCases {
 		t.Run(tt.Name, func(t *testing.T) {
+			// The provider refuses to write a task without its opt-ins.
+			t.Setenv("SYNOLOGY_ALLOW_SCRIPT_TASKS", "true")
 			// r.UnitTest's whole implementation is "set IsUnitTest, then call
 			// r.Test" — the only observable difference is that it skips the
 			// TF_ACC opt-in, so this scheduled task ran against the real NAS

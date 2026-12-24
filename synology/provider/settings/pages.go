@@ -1,6 +1,16 @@
 package settings
 
-import "github.com/hashicorp/terraform-plugin-framework/resource"
+import (
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+
+	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/types"
+)
 
 // The pages, grouped by where they are in DSM. Each attribute's text is
 // DSM's own label for the setting where it has one; the DSM key or keys and
@@ -24,6 +34,8 @@ var pages = []page{
 		name:  "smb",
 		where: "Control Panel > File Services > SMB",
 		api:   "SYNO.Core.FileServ.SMB", version: 3,
+		// DSM refuses a write without it (error 2001).
+		carry: []string{"enable_samba"},
 		fields: []field{
 			{"enabled", "Enable SMB service.", flagOf("enable_samba")},
 			{"workgroup", "Workgroup.", textOf("workgroup")},
@@ -82,12 +94,95 @@ var pages = []page{
 			},
 			{"dfs", "Enable the DFS aggregation portal.", flagOf("enable_msdfs")},
 			{"wins_server", "WINS server.", textOf("wins")},
+			{
+				"smb3_directory_leasing",
+				"Enable SMB3 directory leasing. Its scope is sent with it, since DSM otherwise resets it.",
+				withCodec{
+					flagOf("enable_smb3_directory_leasing"),
+					at("smb3_directory_leasing_scope"),
+				},
+			},
+			{
+				"smb3_directory_leasing_scope",
+				"Where SMB3 directory leasing applies: `home_only` or `all`.",
+				enumCodec{
+					at("smb3_directory_leasing_scope"),
+					[]choice{{"home_only", "home_only"}, {"all", "all"}},
+				},
+			},
+			{
+				"veto_files_enabled",
+				"Hide and block the files that match veto_files.",
+				flagOf("enable_vetofile"),
+			},
+			{
+				"veto_files",
+				"Patterns of the files to veto, such as `*.tmp` or `Thumbs.db`. DSM keeps the patterns it has " +
+					"when given none: to stop vetoing files, set veto_files_enabled to false.",
+				slashListCodec{at("vetofile")},
+			},
+			{
+				"delete_veto_files",
+				"Allow deleting a folder that holds vetoed files, deleting them with it. Needs veto_files_enabled.",
+				flagOf("enable_delete_vetofiles"),
+			},
+			{
+				"mac_character_mapping",
+				"Map characters macOS allows and Windows does not, so that macOS clients can use such file names.",
+				flagOf("enable_syno_catia"),
+			},
+			{
+				"mac_fruit_locking",
+				"Enable file locking for macOS clients (vfs_fruit).",
+				flagOf("enable_fruit_locking"),
+			},
+			{
+				"async_read",
+				"Enable asynchronous read. SMB3 Multichannel needs it.",
+				flagOf("enable_aio_read"),
+			},
+			{
+				"strict_sync",
+				"Write data to disk at each client's request (strict sync).",
+				flagOf("enable_strict_sync"),
+			},
+			{
+				"strict_allocate_disabled",
+				"Do not reserve disk space for a file when a client writes it.",
+				flagOf("disable_strict_allocate"),
+			},
+			{"directory_sort", "Sort directory listings.", flagOf("enable_dirsort")},
+			{"wildcard_search", "Enable wildcard search.", flagOf("syno_wildcard_search")},
+			{"change_notify", "Notify clients of changes to files.", flagOf("enable_synotify")},
+			{"debug_log", "Enable debug logging.", flagOf("enable_enhance_log")},
+			{
+				"performance_chart",
+				"Collect SMB performance data for Resource Monitor.",
+				flagOf("enable_perf_chart"),
+			},
+			{
+				"reset_on_zero_vc",
+				"Close a client's other connections when it connects again (reset on zero VC).",
+				flagOf("enable_reset_on_zero_vc"),
+			},
+			{
+				"previous_versions_disabled",
+				"Hide Previous Versions from Windows clients.",
+				flagOf("disable_shadow_copy"),
+			},
+			{
+				"apply_default_umask",
+				"Apply the default UNIX permission mask.",
+				flagOf("enable_mask"),
+			},
 		},
 	},
 	{
 		name:  "nfs",
 		where: "Control Panel > File Services > NFS",
 		api:   "SYNO.Core.FileServ.NFS", version: 3,
+		// DSM refuses a write without it (error 2301).
+		carry: []string{"enable_nfs"},
 		fields: []field{
 			{"enabled", "Enable NFS service.", flagOf("enable_nfs")},
 			{"max_protocol", "Maximum NFS protocol.", nfsMaxProtocol},
@@ -98,14 +193,28 @@ var pages = []page{
 		name:  "afp",
 		where: "Control Panel > File Services > AFP",
 		api:   "SYNO.Core.FileServ.AFP", version: 2,
+		// DSM refuses a write without it (error 2101).
+		carry: []string{"enable_afp"},
 		fields: []field{
 			{"enabled", "Enable AFP service.", flagOf("enable_afp")},
+			{
+				"quick_disconnect",
+				"Close a connection at once when its client goes away.",
+				flagOf("enable_disconnect_quick"),
+			},
+			{
+				"apply_default_umask",
+				"Apply the default UNIX permission mask to new files.",
+				flagOf("enable_umask"),
+			},
 		},
 	},
 	{
 		name:  "ftp",
 		where: "Control Panel > File Services > FTP",
 		api:   "SYNO.Core.FileServ.FTP", version: 3,
+		// DSM refuses a write without them (error 1901).
+		carry: []string{"enable_ftp", "enable_ftps"},
 		fields: []field{
 			{"enabled", "Enable FTP service (no encryption).", flagOf("enable_ftp")},
 			{
@@ -114,12 +223,78 @@ var pages = []page{
 				flagOf("enable_ftps"),
 			},
 			{"port", "Port number of the FTP service.", portCodec("portnum")},
+			{
+				"idle_timeout",
+				"Seconds a connection may stay idle, 1 to 7200.",
+				intCodec{at: at("timeout"), lo: ptr(1), hi: ptr(7200)},
+			},
+			{
+				"passive_ports_custom",
+				"Use passive_port_range for passive connections.",
+				flagOf("custom_port_range"),
+			},
+			{
+				"passive_port_range",
+				"The ports for passive connections, as `low:high`, such as `55536:55899`. DSM keeps it while " +
+					"passive_ports_custom is false.",
+				stringCodec{
+					at:      at("custom_port"),
+					pattern: portRangePattern,
+					example: "55536:55899",
+				},
+			},
+			{
+				"external_ip_enabled",
+				"Report external_ip to clients in passive mode.",
+				flagOf("use_ext_ip"),
+			},
+			{
+				"external_ip",
+				"The address reported in passive mode: an IPv4 address, or `default` for the WAN address DSM " +
+					"detects. DSM refuses an empty one.",
+				textOf("ext_ip"),
+			},
+			{"fxp", "Allow FXP (server-to-server transfers).", flagOf("enable_fxp")},
+			{"ascii_mode", "Allow ASCII transfer mode.", flagOf("enable_ascii")},
+			{
+				"utf8_mode",
+				"UTF-8 encoding of file names: `disabled`, `auto` or `forced`.",
+				enumCodec{at("utf8_mode"), []choice{{"disabled", 0}, {"auto", 1}, {"forced", 2}}},
+			},
+			{
+				"modify_time_standard",
+				"The time zone of file times clients are told: `utc` or `local`.",
+				enumCodec{at("modify_time_std"), []choice{{"utc", "utc"}, {"local", "local"}}},
+			},
+			{
+				"max_connections_per_ip",
+				"Connections allowed from one address: 0 for no limit, or 2 to 10.",
+				intCodec{at: at("max_conn_per_ip"), lo: ptr(0), hi: ptr(10)},
+			},
+			{
+				"bandwidth_limit_enabled",
+				"Limit upload and download rates.",
+				flagOf("enable_flow_ctrl"),
+			},
+			{
+				"max_upload_rate",
+				"Maximum upload rate in KB/s; 0 for none.",
+				intCodec{at: at("maxuploadrate"), lo: ptr(0), hi: ptr(2147483647)},
+			},
+			{
+				"max_download_rate",
+				"Maximum download rate in KB/s; 0 for none.",
+				intCodec{at: at("maxdownloadrate"), lo: ptr(0), hi: ptr(2147483647)},
+			},
 		},
 	},
 	{
 		name:  "sftp",
 		where: "Control Panel > File Services > FTP > SFTP",
 		api:   "SYNO.Core.FileServ.FTP.SFTP", version: 1,
+		// DSM refuses a write without them (error 1901), as its own page
+		// always sends both.
+		carry: []string{"enable", "portnum"},
 		fields: []field{
 			{"enabled", "Enable SFTP service.", flagOf("enable")},
 			{"port", "Port number of the SFTP service.", portCodec("portnum")},
@@ -141,6 +316,11 @@ var pages = []page{
 				"Enable Bonjour Time Machine broadcast via AFP.",
 				flagOf("enable_afp_time_machine"),
 			},
+			{
+				"shares",
+				"The shared folders Macs may back up to with Time Machine. Every one must exist.",
+				stringListCodec{at("time_machine_shares")},
+			},
 		},
 	},
 	{
@@ -152,12 +332,197 @@ var pages = []page{
 			{"enabled", "Enable WS-Discovery.", flagOf("enable_wstransfer")},
 		},
 	},
+	{
+		name:  "nfs_advanced",
+		where: "Control Panel > File Services > NFS > Advanced Settings",
+		about: "DSM takes the whole dialog in every write, so a write also sends the settings that are not " +
+			"configured, as DSM has them. DSM restarts NFS when the custom ports change while it runs. The " +
+			"NFSv4 domain, the packet sizes and the UNIX permissions are the same settings NFS's own page shows.",
+		api:     "SYNO.Core.FileServ.NFS.AdvancedSetting",
+		version: 1,
+		// DSM refuses a write without the whole dialog (error 2301).
+		carry: []string{
+			"custom_port_enable", "statd_port", "nlm_port", "read_size", "write_size",
+			"nfs_v4_domain", "unix_pri_enable",
+		},
+		// DSM answers custom_port_enable as 0 or 1 but refuses it back as a
+		// number (error 2301).
+		prepare: nfsAdvancedFlag,
+		ports:   []string{"statd_port", "nlm_port"},
+		fields: []field{
+			{
+				"custom_ports_enabled",
+				"Configure custom ports for statd and nlockmgr: statd_port and nlm_port, rather than ports the " +
+					"system picks. Set both ports with it.",
+				flagOf("custom_port_enable"),
+			},
+			{
+				"statd_port",
+				"The statd port, used while custom_ports_enabled is true; DSM reports 0 while it has none. Not " +
+					"DSM's web ports 5000 and 5001, nor the port the provider connects to, and not nlm_port.",
+				servicePort("statd_port"),
+			},
+			{
+				"nlm_port",
+				"The nlockmgr port, used while custom_ports_enabled is true; DSM reports 0 while it has none. Not " +
+					"DSM's web ports 5000 and 5001, nor the port the provider connects to, and not statd_port.",
+				servicePort("nlm_port"),
+			},
+			{
+				"read_size",
+				"Read packet size for NFS over UDP, in bytes: 4096, 8192, 16384 or 32768.",
+				intCodec{at: at("read_size"), oneOf: nfsPacketSizes},
+			},
+			{
+				"write_size",
+				"Write packet size for NFS over UDP, in bytes: 4096, 8192, 16384 or 32768.",
+				intCodec{at: at("write_size"), oneOf: nfsPacketSizes},
+			},
+			{
+				"nfsv4_domain",
+				"NFSv4 domain, at most 512 characters; empty for DSM's default. It is the same setting as " +
+					"`synology_settings_nfs`'s `nfsv4_domain`: set it in only one of the two.",
+				stringCodec{at: at("nfs_v4_domain"), maxLen: 512},
+			},
+			{
+				"apply_default_umask",
+				"Apply the default UNIX permission mask to new files.",
+				flagOf("unix_pri_enable"),
+			},
+		},
+	},
+	{
+		name:  "rsync",
+		where: "Control Panel > File Services > rsync",
+		about: "The rsync service, through which other servers back up to this NAS. Rsync over SSH uses the " +
+			"port of DSM's SSH service, which `synology_settings_terminal` manages.",
+		api:     "SYNO.Backup.Service.NetworkBackup",
+		version: 1,
+		// DSM reads a write without enable as enable = false, and its own
+		// page sends the two switches together.
+		carry: []string{"enable", "enable_rsync_account"},
+		fields: []field{
+			{"enabled", "Enable rsync service.", flagOf("enable")},
+			{
+				"accounts_enabled",
+				"Enable rsync accounts: rsync clients sign in with passwords for rsync only, not with DSM's.",
+				flagOf("enable_rsync_account"),
+			},
+		},
+	},
+	{
+		name:  "ftp_security",
+		where: "Control Panel > File Services > FTP > Advanced Settings",
+		about: "Who may use FTP and where they are kept. Anonymous FTP lets anyone who can reach the FTP " +
+			"service in without a password: keep it off on a NAS reachable from the internet. Which users are " +
+			"kept to which folder is not managed here.",
+		api:     "SYNO.Core.FileServ.FTP.Security",
+		version: 1,
+		fields: []field{
+			{
+				"chroot_users",
+				"Change user root directories: keep FTP users in the folders DSM's rules give them.",
+				flagOf("user_chroot"),
+			},
+			{"anonymous_enabled", "Enable anonymous FTP.", flagOf("anonymous")},
+			{
+				"anonymous_chroot",
+				"Keep anonymous users in anonymous_chroot_share.",
+				flagOf("anonymous_chroot"),
+			},
+			{
+				"anonymous_chroot_share",
+				"The shared folder anonymous users are kept in, by name. It must be one DSM offers for " +
+					"anonymous FTP, as its own page lists them (error 1905 otherwise); a new shared folder is not.",
+				textOf("anonymous_chroot_share"),
+			},
+			{
+				"apply_default_umask",
+				"Apply the default UNIX permission mask to files uploaded over FTP.",
+				flagOf("enable_umask"),
+			},
+		},
+	},
+	{
+		name:  "tftp",
+		where: "Control Panel > File Services > Advanced > TFTP",
+		about: "**TFTP has no sign-in:** every client in the allowed range can read the root folder, and with " +
+			"`read_write` change and overwrite what is in it. DSM's default range, `0.0.0.0` to " +
+			"`255.255.255.255`, allows every client: set a narrow range before turning TFTP on, choose a root " +
+			"folder that holds only what TFTP clients need, and keep TFTP (UDP port 69) unreachable from the " +
+			"internet. DSM keeps the root folder once it has one, also when TFTP is turned off.",
+		api:     "SYNO.Core.TFTP",
+		version: 1,
+		fields: []field{
+			{
+				"enabled",
+				"Enable TFTP service. DSM needs root_folder to turn it on (error 6006).",
+				flagOf("enable"),
+			},
+			{
+				"root_folder",
+				"The folder TFTP clients see, as a path on the NAS such as `/media/tftp`; it must exist (error " +
+					"6013 otherwise). DSM reports an empty path while it has none, and keeps one once set.",
+				sharePathCodec{at("root_path")},
+			},
+			{
+				"permission",
+				"What TFTP clients may do: read files only, or also write them.",
+				enumCodec{at("permission"), []choice{{"read_only", "r"}, {"read_write", "rw"}}},
+			},
+			{
+				"allowed_clients_start",
+				"The first IPv4 address of the clients allowed to connect.",
+				ipv4Codec("startip"),
+			},
+			{
+				"allowed_clients_end",
+				"The last IPv4 address of the clients allowed to connect.",
+				ipv4Codec("endip"),
+			},
+			{"log_enabled", "Enable TFTP transfer logs.", flagOf("enable_log")},
+			{
+				"timeout",
+				"Seconds without an answer before a packet is sent again, 1 to 255.",
+				intCodec{at: at("timeout"), lo: ptr(1), hi: ptr(255)},
+			},
+		},
+	},
+	{
+		name:  "transfer_log",
+		where: "Control Panel > File Services",
+		about: "Each file service's option to log file transfers, which Log Center shows. Which SMB " +
+			"operations are logged is not managed here. DSM's TFTP page sets `tftp` together with " +
+			"`synology_settings_tftp`'s `log_enabled`; they are separate settings in DSM.",
+		api:     "SYNO.Core.SyslogClient.FileTransfer",
+		version: 1,
+		fields: []field{
+			{"smb", "Log SMB transfers.", flagOf("cifs")},
+			{"afp", "Log AFP transfers.", flagOf("afp")},
+			{"ftp", "Log FTP transfers.", flagOf("ftp")},
+			{"tftp", "Log TFTP transfers.", flagOf("tftp")},
+			{"file_station", "Log File Station transfers.", flagOf("filestation")},
+			{"webdav", "Log WebDAV transfers.", flagOf("webdav")},
+		},
+	},
+	{
+		name:    "reflink_copy",
+		where:   "Control Panel > File Services > Advanced",
+		about:   "Reflink copy: on a Btrfs volume, a copy shares the original's data blocks until either changes.",
+		api:     "SYNO.Core.FileServ.ReflinkCopy",
+		version: 1,
+		fields: []field{
+			{"enabled", "Enable reflink copy.", flagOf("reflink_copy_enable")},
+		},
+	},
 
 	// --- User & Group --------------------------------------------------------
 	{
 		name:  "password_policy",
 		where: "Control Panel > User & Group > Advanced > Password Settings",
 		api:   "SYNO.Core.User.PasswordPolicy", version: 1,
+		// DSM takes the strength rules whole or not at all (error 4203).
+		prepare: completePasswordRules,
 		fields: []field{
 			{
 				"reset_by_email",
@@ -197,12 +562,17 @@ var pages = []page{
 			{
 				"min_length",
 				"The minimum length.",
-				intCodec{at: at("strong_password", "min_length"), lo: ptr(1)},
+				intCodec{at: at("strong_password", "min_length"), lo: ptr(8), hi: ptr(127)},
 			},
 			{
 				"history",
 				"How many previous passwords a new one must differ from; 0 for none.",
 				intCodec{at: at("strong_password", "history_num"), lo: ptr(0)},
+			},
+			{
+				"exclude_common_passwords",
+				"A password must not be a commonly used one.",
+				boolCodec{at: at("strong_password", "exclude_common_password")},
 			},
 		},
 	},
@@ -390,14 +760,30 @@ var pages = []page{
 		where: "Control Panel > Security > Protection > Auto Block",
 		about: "Its allow and block lists are not managed here.",
 		api:   "SYNO.Core.Security.AutoBlock", version: 1,
+		// DSM refuses a write without them (error 5100), and enable_expire
+		// says whether unblock_after_days applies.
+		carry:   []string{"enable", "attempts", "within_mins"},
+		prepare: autoBlockExpiry,
 		fields: []field{
-			{"enabled", "Enable auto block.", flagOf("enable")},
-			{"attempts", "Login attempts before an address is blocked.", atLeast("attempts", 1)},
-			{"within_minutes", "Within (minutes).", atLeast("within_mins", 1)},
+			{
+				"enabled",
+				"Enable auto block. While it is off, DSM keeps no other setting.",
+				flagOf("enable"),
+			},
+			{
+				"attempts",
+				"Login attempts before an address is blocked, 1 to 99999.",
+				intCodec{at: at("attempts"), lo: ptr(1), hi: ptr(99999)},
+			},
+			{
+				"within_minutes",
+				"Within (minutes), 1 to 99999.",
+				intCodec{at: at("within_mins"), lo: ptr(1), hi: ptr(99999)},
+			},
 			{
 				"unblock_after_days",
-				"Unblock after (days); 0 keeps blocks for ever.",
-				atLeast("expire_day", 0),
+				"Unblock after (days), up to 999; 0 keeps blocks for ever.",
+				intCodec{at: at("expire_day"), lo: ptr(0), hi: ptr(999)},
 			},
 		},
 	},
@@ -498,13 +884,59 @@ var pages = []page{
 				"Prohibit the use of console port.",
 				flagOf("forbid_console"),
 			},
+			{
+				"ssh_ciphers",
+				"The SSH ciphers in use, such as `aes256-gcm@openssh.com`. Each must be one DSM supports; at least " +
+					"one is needed.",
+				algorithmsCodec{at("ssh_cipher")},
+			},
+			{
+				"ssh_kex_algorithms",
+				"The SSH key exchange algorithms in use, such as `curve25519-sha256`.",
+				algorithmsCodec{at("ssh_kex")},
+			},
+			{
+				"ssh_macs",
+				"The SSH message authentication codes in use, such as `hmac-sha2-256-etm@openssh.com`.",
+				algorithmsCodec{at("ssh_mac")},
+			},
 		},
 	},
 	{
 		name:  "snmp",
 		where: "Control Panel > Terminal & SNMP > SNMP",
-		about: "The community and the SNMPv3 user are not managed: they hold credentials.",
-		api:   "SYNO.Core.SNMP", version: 1,
+		secrets: []secret{
+			{
+				name:  "community",
+				about: "The community of SNMPv1 and SNMPv2c.",
+				key:   "rocommunity",
+				validators: []validator.String{
+					stringvalidator.LengthBetween(1, 64), snmpCharacters,
+				},
+				needs: []need{{"enabled", "enable_snmp"}, {"v1_v2c", "enable_snmp_v1v2"}},
+			},
+			{
+				name:       "v3_auth_password",
+				about:      "The SNMPv3 user's authentication password, 8 to 127 characters.",
+				key:        "password",
+				validators: snmpPassword,
+				needs:      []need{{"enabled", "enable_snmp"}, {"v3", "enable_snmp_v3"}},
+			},
+			{
+				name:       "v3_privacy_password",
+				about:      "The SNMPv3 privacy password, 8 to 127 characters.",
+				key:        "privacy_key",
+				validators: snmpPassword,
+				needs: []need{
+					{"enabled", "enable_snmp"},
+					{"v3", "enable_snmp_v3"},
+					{"v3_privacy_enabled", "enable_privacy"},
+				},
+			},
+		},
+		api: "SYNO.Core.SNMP", version: 1,
+		// DSM checks the switches together (error 2202).
+		carry: []string{"enable_snmp", "enable_snmp_v1v2", "enable_snmp_v3"},
 		fields: []field{
 			{"enabled", "Enable SNMP service.", flagOf("enable_snmp")},
 			{"v1_v2c", "SNMPv1, SNMPv2c service.", flagOf("enable_snmp_v1v2")},
@@ -512,6 +944,18 @@ var pages = []page{
 			{"device_name", "Device name.", textOf("name")},
 			{"location", "Device location.", textOf("location")},
 			{"contact", "Contact.", textOf("contact")},
+			{"v3_username", "The SNMPv3 user's name.", textOf("rouser")},
+			{
+				"v3_auth_protocol",
+				"The SNMPv3 authentication protocol: `MD5` or `SHA`.",
+				enumCodec{at("auth_type"), []choice{{"MD5", "MD5"}, {"SHA", "SHA"}}},
+			},
+			{"v3_privacy_enabled", "Encrypt SNMPv3 traffic.", flagOf("enable_privacy")},
+			{
+				"v3_privacy_protocol",
+				"The SNMPv3 privacy protocol: `DES` or `AES`.",
+				enumCodec{at("privacy_type"), []choice{{"DES", "DES"}, {"AES", "AES"}}},
+			},
 		},
 	},
 
@@ -520,6 +964,8 @@ var pages = []page{
 		name:  "time",
 		where: "Control Panel > Regional Options > Time",
 		api:   "SYNO.Core.Region.NTP", version: 3,
+		// DSM refuses a write without them (error 5701).
+		carry: []string{"enable_ntp", "server", "timezone", "date_format", "time_format"},
 		fields: []field{
 			{
 				"source",
@@ -546,6 +992,8 @@ var pages = []page{
 		name:  "language",
 		where: "Control Panel > Regional Options > Language",
 		api:   "SYNO.Core.Region.Language", version: 1,
+		// DSM's own page sends the three together.
+		carry: []string{"language", "maillang", "codepage"},
 		fields: []field{
 			{
 				"display_language",
@@ -556,6 +1004,24 @@ var pages = []page{
 				"codepage",
 				"Code page for file names from older clients, by DSM's code such as `enu`.",
 				textOf("codepage"),
+			},
+			{
+				"notification_language",
+				"The language of DSM's notifications, by DSM's code such as `enu`.",
+				textOf("maillang"),
+			},
+		},
+	},
+	{
+		name:  "ntp_server",
+		where: "Control Panel > Regional Options > NTP Service",
+		about: "DSM as a time server for other devices on the network.",
+		api:   "SYNO.Core.Region.NTP.Server", version: 1,
+		fields: []field{
+			{
+				"enabled",
+				"Enable NTP service: other devices may set their clocks from DSM, over UDP port 123.",
+				flagOf("enable"),
 			},
 		},
 	},
@@ -727,7 +1193,7 @@ var pages = []page{
 			{
 				"schedule_week_days",
 				"Days of the week updates are installed, as DSM writes them: digits from 0 (Sunday) to 6, comma-separated.",
-				stringCodec{at("schedule", "week_day")},
+				stringCodec{at: at("schedule", "week_day")},
 			},
 			{
 				"schedule_hour",
@@ -762,8 +1228,28 @@ var pages = []page{
 		where: "Security Advisor > Advanced",
 		about: "The schedule of the security scan.",
 		api:   "SYNO.Core.SecurityScan.Conf", version: 1,
+		// A write takes its keys in one Input object, and the schedule's
+		// keys, with the Task Scheduler task DSM keeps for it, together.
+		wrap:  "Input",
+		carry: []string{"enableSchedule", "weekday", "hour", "minute", "scheduleTaskId"},
+		// Writing the checklist resets a custom one's real-time checks, even
+		// when it stays the same.
+		onlyChanged: []string{"checklist"},
+		also: &alsoWrite{
+			field: "checklist", api: "SYNO.SecurityAdvisor.Conf", version: 1, param: "group",
+		},
 		fields: []field{
 			{"scheduled", "Run the scan on a schedule.", flagOf("enableSchedule")},
+			{
+				"hour",
+				"The hour the scan runs, 0 to 23.",
+				intCodec{at: at("hour"), lo: ptr(0), hi: ptr(23)},
+			},
+			{
+				"minute",
+				"The minute the scan runs, 0 to 59.",
+				intCodec{at: at("minute"), lo: ptr(0), hi: ptr(59)},
+			},
 			{
 				"week_days",
 				"Days of the week the scan runs, as DSM writes them: digits from 0 (Sunday) to 6, comma-separated.",
@@ -771,8 +1257,133 @@ var pages = []page{
 			},
 			{
 				"checklist",
-				"The checklist the scan uses, by DSM's name for it, such as `home`.",
-				textOf("defaultGroup"),
+				"The checklist the scan uses: `home`, `company` or `custom`. Changing it may reset which " +
+					"real-time checks a custom checklist has on. DSM's page chooses the items of `custom`.",
+				renamedCodec{stringCodec{at: at("defaultGroup")}, "argGroup"},
+			},
+		},
+	},
+	{
+		name:    "security_advisor_reports",
+		where:   "Security Advisor > Advanced > Report Settings",
+		about:   "The reports Security Advisor makes of its scans. The scan's schedule is `synology_settings_security_advisor`.",
+		api:     "SYNO.SecurityAdvisor.Conf",
+		version: 1,
+		// As DSM's page does: only what changed.
+		onlyChanged: []string{"daily_report", "monthly_report", "location"},
+		check:       checkReports,
+		fields: []field{
+			{"daily_report", "Make a daily report.", flagOf("enable_daily_report")},
+			{"monthly_report", "Make a monthly report.", flagOf("enable_monthly_report")},
+			{
+				"location",
+				"The folder the reports are saved in: a shared folder and a path in it, without a slash in " +
+					"front, such as `reports/security`. Empty when none is chosen; a report needs one.",
+				textOf("location"),
+			},
+		},
+	},
+	{
+		name:  "resource_monitor",
+		where: "Resource Monitor > Settings",
+		api:   "SYNO.ResourceMonitor.Setting", version: 1,
+		fields: []field{
+			{
+				"history_enabled",
+				"Keep the history of resource usage, so that Resource Monitor can show past days.",
+				flagOf("enable_history"),
+			},
+		},
+	},
+	{
+		name:  "universal_search",
+		where: "Universal Search > Settings",
+		about: "It needs the Universal Search package: without it, DSM has no such API.",
+		api:   "SYNO.Finder.Settings", version: 1,
+		// A write takes the settings as one data object, and whole, as
+		// DSM's own page sends them.
+		wrap: "data",
+		carry: []string{
+			"enable_keyword_filter", "enable_preload_indices", "enable_cppjieba_dict",
+			"enable_vmtouch", "vmtouch_reserve_mem", "display_vmtouch_option",
+		},
+		fields: []field{
+			{
+				"keyword_filter",
+				"Leave common words out of searches.",
+				flagOf("enable_keyword_filter"),
+			},
+			{
+				"preload_indices",
+				"Load the indexes into memory ahead of searches, for faster results.",
+				flagOf("enable_preload_indices"),
+			},
+			{
+				"chinese_dictionary",
+				"Split Chinese text into words with a dictionary.",
+				flagOf("enable_cppjieba_dict"),
+			},
+			{
+				"keep_indexes_in_memory",
+				"Lock the index files in memory (vmtouch).",
+				flagOf("enable_vmtouch"),
+			},
+			{
+				"reserved_memory",
+				"The memory kept free while index files are locked in memory, as Universal Search counts it; 30 " +
+					"by default.",
+				atLeast("vmtouch_reserve_mem", 0),
+			},
+		},
+	},
+
+	// --- Indexing Service ----------------------------------------------------
+	{
+		name:  "media_indexing_schedule",
+		where: "Control Panel > Indexing Service",
+		about: "When DSM indexes photos, music and videos. A write sends the mode, and in `schedule` mode the " +
+			"days, start hour and duration with it, as DSM takes the schedule whole.",
+		api:     "SYNO.Core.MediaIndexing.Scheduler",
+		version: 1,
+		// DSM takes the mode alone for always, or the whole schedule.
+		carry:   []string{"mode"},
+		prepare: completeIndexingSchedule,
+		fields: []field{
+			{
+				"mode",
+				"Index whenever files change, or only within the schedule below.",
+				enumCodec{at("mode"), []choice{{"always", "always"}, {"schedule", "schedule"}}},
+			},
+			{
+				"days",
+				"In `schedule` mode, the days indexing runs.",
+				weekCodec{at("week")},
+			},
+			{
+				"start_hour",
+				"In `schedule` mode, the hour indexing starts, 0 to 23.",
+				intCodec{at: at("start", "hour"), lo: ptr(0), hi: ptr(23)},
+			},
+			{
+				"duration_hours",
+				"In `schedule` mode, how many hours indexing runs, 1 to 24.",
+				intCodec{at: at("duration"), lo: ptr(1), hi: ptr(24)},
+			},
+		},
+	},
+	{
+		name:  "media_thumbnail_quality",
+		where: "Control Panel > Indexing Service",
+		about: "The quality of the thumbnails DSM makes of photos and videos.",
+		api:   "SYNO.Core.MediaIndexing.ThumbnailQuality", version: 1,
+		fields: []field{
+			{
+				"quality",
+				"Thumbnail quality.",
+				enumCodec{
+					at("thumbnail_quality"),
+					[]choice{{"normal", "normal"}, {"high", "high"}},
+				},
 			},
 		},
 	},
@@ -787,11 +1398,50 @@ var pages = []page{
 		},
 	},
 
+	// --- Support Center ------------------------------------------------------
+	{
+		name:  "remote_support",
+		where: "Support Center > Support Services",
+		about: "**Turning `enabled` on opens this NAS to Synology's support staff:** they can then reach DSM " +
+			"remotely, from outside your network. The provider writes it only when configuration sets " +
+			"`enabled`; left out, it is only read. Set `enabled = false` for a hardened NAS, and turn it on only " +
+			"for the time of a support case. The diagnostic switches of the same page are not managed.",
+		api:     "SYNO.Core.SupportForm.Service",
+		version: 1,
+		fields: []field{
+			{
+				"enabled",
+				"Allow Synology Technical Support to access this NAS remotely. `true` opens the NAS to them.",
+				flagOf("enable_support_channel"),
+			},
+		},
+	},
+	{
+		name:  "fast_support",
+		where: "Support Center > Support Services",
+		about: "Lets Synology support collect system information from this NAS, which sends data about it to " +
+			"Synology; it needs a Synology Account signed in to DSM. The provider writes it only when " +
+			"configuration sets `enabled` to a value DSM does not have: DSM refuses a write of the value it " +
+			"has (error 10002). DSM offers version 2 of the API, but its get fails there, so version 1 is used.",
+		api:     "SYNO.SupportService.Setting",
+		version: 1,
+		fields: []field{
+			{
+				"enabled",
+				"Allow Synology support to collect system information. `true` sends data about the NAS to " +
+					"Synology.",
+				flagOf("fast_support"),
+			},
+		},
+	},
+
 	// --- Login Portal --------------------------------------------------------
 	{
-		name:    "login_portal",
-		where:   "Control Panel > Login Portal > DSM",
-		about:   "DSM's own web server. A change of port moves DSM: point the provider's `host` at the new port.",
+		name:  "login_portal",
+		where: "Control Panel > Login Portal > DSM",
+		about: "DSM's own web server. The provider refuses to change `https_port` when it is the port the " +
+			"provider connects to, which would cut it off in the middle of the apply: change that port in DSM, " +
+			"then point the provider's `host` at the new port.",
 		api:     "SYNO.Core.Web.DSM",
 		version: 2,
 		fields: []field{
@@ -815,6 +1465,43 @@ var pages = []page{
 				"ssdp",
 				"Enable Windows network discovery to allow access via web browsers.",
 				flagOf("enable_ssdp"),
+			},
+		},
+	},
+	{
+		name:  "login_portal_applications",
+		where: "Control Panel > Login Portal > Applications",
+		about: "Options shared by every application's portal. An application's alias is " +
+			"`synology_core_application_portal`.",
+		api:     "SYNO.Core.AppPortal.Config",
+		version: 1,
+		fields: []field{
+			{
+				"show_title_bar",
+				"Show DSM's title bar above an application opened through its portal; " +
+					"the opposite of DSM's \"Remove banner\" option.",
+				flagOf("show_titlebar"),
+			},
+		},
+	},
+	// --- Notification --------------------------------------------------------
+	{
+		name:  "notification_variables",
+		where: "Control Panel > Notification > Advanced > Variables",
+		about: "The values DSM puts into its notification messages. E-mail delivery is " +
+			"`synology_core_notification_mail`.",
+		api:     "SYNO.Core.Notification.Advance.Variables",
+		version: 1,
+		fields: []field{
+			{
+				"company_name",
+				"The name messages give this NAS or its owner.",
+				textOf("company_name"),
+			},
+			{
+				"url",
+				"The address messages link to, such as `https://nas.example.com:5001`; empty for none.",
+				textOf("http_url"),
 			},
 		},
 	},
@@ -901,6 +1588,73 @@ var packageAutoUpdate = combinedCodec{
 
 func ptr(n int64) *int64 { return &n }
 
+// servicePort is the port of a service of the NAS: one DSM's web server does
+// not use by default.
+func servicePort(key string) intCodec {
+	c := portCodec(key)
+	c.noneOf = []int64{5000, 5001}
+	return c
+}
+
+// ipv4Pattern matches an IPv4 address.
+var ipv4Pattern = regexp.MustCompile(
+	`^((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$`,
+)
+
+func ipv4Codec(key string) stringCodec {
+	return stringCodec{at: at(key), pattern: ipv4Pattern, example: "192.0.2.10"}
+}
+
+// nfsPacketSizes are the packet sizes DSM offers for NFS over UDP.
+var nfsPacketSizes = []int64{4096, 8192, 16384, 32768}
+
+// nfsAdvancedFlag sends custom_port_enable as a bool: DSM answers it as 0 or
+// 1, but refuses it back as a number (error 2301).
+func nfsAdvancedFlag(params, _ map[string]any) {
+	v, ok := params["custom_port_enable"]
+	if !ok {
+		return
+	}
+	if _, isBool := v.(bool); isBool {
+		return
+	}
+	if n, err := asInt(v); err == nil {
+		params["custom_port_enable"] = n != 0
+	}
+}
+
+// indexingScheduleKeys are the keys of the media indexing schedule besides
+// its mode.
+var indexingScheduleKeys = []string{"week", "start", "duration"}
+
+// completeIndexingSchedule sends the schedule whole when a write is in
+// schedule mode or sends any part of it: DSM takes the mode alone for
+// always, or the mode with the days, start and duration.
+func completeIndexingSchedule(params, current map[string]any) {
+	partial := params["mode"] == "schedule"
+	for _, k := range indexingScheduleKeys {
+		if _, set := params[k]; set {
+			partial = true
+		}
+	}
+	if !partial {
+		return
+	}
+	for _, k := range indexingScheduleKeys {
+		if _, set := params[k]; set {
+			continue
+		}
+		have, ok := current[k]
+		if !ok {
+			continue
+		}
+		if obj, isObj := have.(map[string]any); isObj {
+			have = copyObject(obj)
+		}
+		params[k] = have
+	}
+}
+
 // Resources returns a resource for every page.
 func Resources() []func() resource.Resource {
 	out := make([]func() resource.Resource, len(pages))
@@ -908,4 +1662,89 @@ func Resources() []func() resource.Resource {
 		out[i] = newResource(p)
 	}
 	return out
+}
+
+// portRangePattern matches a range of ports as DSM writes it, low:high.
+var portRangePattern = regexp.MustCompile(`^[0-9]{1,5}:[0-9]{1,5}$`)
+
+// passwordRuleKeys are the keys of DSM's password strength rules, with the
+// value each takes when DSM has none: DSM takes the rules whole, or as {}
+// for none.
+var passwordRuleKeys = map[string]any{
+	"exclude_username":        false,
+	"mixed_case":              false,
+	"included_numeric_char":   false,
+	"included_special_char":   false,
+	"min_length_enable":       false,
+	"min_length":              8,
+	"history_num":             0,
+	"exclude_common_password": false,
+	"exclude_history":         false,
+}
+
+// completePasswordRules sends every strength rule when a write sends any.
+func completePasswordRules(params, current map[string]any) {
+	rules, ok := params["strong_password"].(map[string]any)
+	if !ok {
+		return
+	}
+	have, _ := current["strong_password"].(map[string]any)
+	for k, def := range passwordRuleKeys {
+		if _, set := rules[k]; set {
+			continue
+		}
+		if v, ok := have[k]; ok {
+			rules[k] = v
+		} else {
+			rules[k] = def
+		}
+	}
+}
+
+// autoBlockExpiry sends enable_expire, which DSM does not report: whether
+// blocks expire, which is whether unblock_after_days is above 0.
+func autoBlockExpiry(params, current map[string]any) {
+	days, ok := params["expire_day"]
+	if !ok {
+		days = current["expire_day"]
+	}
+	n, _ := asInt(days)
+	params["enable_expire"] = n > 0
+	if n > 0 {
+		params["expire_day"] = n
+	}
+}
+
+// snmpCharacters are the characters DSM's page takes in SNMP's credentials.
+var snmpCharacters = stringvalidator.RegexMatches(
+	regexp.MustCompile("^[A-Za-z0-9~`!@#$%^&*()_\\-+=|/{\\[}\\];:<>,.?]*$"),
+	"must be letters, digits and signs other than quotes, a backslash or a space",
+)
+
+// snmpPassword are the rules for both SNMPv3 passwords. DSM's page shows
+// "dummypasswd" in place of a stored one, and takes it to mean no change.
+var snmpPassword = []validator.String{
+	stringvalidator.LengthBetween(8, 127), snmpCharacters, stringvalidator.NoneOf("dummypasswd"),
+}
+
+// checkReports refuses a report without a folder, and a folder with a slash in
+// front, which DSM's page never sends.
+func checkReports(config values) (string, error) {
+	location, ok := config["location"].(types.String)
+	if !ok || location.IsNull() || location.IsUnknown() {
+		return "", nil
+	}
+	if strings.HasPrefix(location.ValueString(), "/") {
+		return "location", errors.New(
+			"location starts with a slash: write the shared folder first, such as reports/security")
+	}
+	if location.ValueString() != "" {
+		return "", nil
+	}
+	for _, name := range []string{"daily_report", "monthly_report"} {
+		if on, ok := config[name].(types.Bool); ok && on.ValueBool() {
+			return "location", fmt.Errorf("%s is on, so location cannot be empty", name)
+		}
+	}
+	return "", nil
 }

@@ -6,13 +6,19 @@ import (
 	"fmt"
 	filepath "path/filepath"
 
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	client "github.com/synology-community/go-synology"
 	"github.com/synology-community/go-synology/pkg/api/filestation"
+	"github.com/synology-community/terraform-provider-synology/synology/util"
+	"github.com/synology-community/terraform-provider-synology/synology/webapi"
 )
 
 // Ensure provider defined types fully satisfy framework interfaces.
@@ -31,6 +37,9 @@ type FolderResourceModel struct {
 	Path          types.String `tfsdk:"path"`
 	CreateParents types.Bool   `tfsdk:"create_parents"`
 	RealPath      types.String `tfsdk:"real_path"`
+	// DeletionProtection and ForceDestroy live only in state.
+	DeletionProtection types.Bool `tfsdk:"deletion_protection"`
+	ForceDestroy       types.Bool `tfsdk:"force_destroy"`
 }
 
 // Create implements resource.Resource.
@@ -117,10 +126,49 @@ func (f *FolderResource) Delete(
 	resp *resource.DeleteResponse,
 ) {
 	var data FolderResourceModel
-	// Read Terraform configuration data into the model
 	resp.Diagnostics.Append(req.State.Get(ctx, &data)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
 	path := data.Path.ValueString()
-	// Start Delete the file
+	// Null is state from before the attribute existed, destroyed without a
+	// refresh: it counts as protected, which is the default.
+	if data.DeletionProtection.IsNull() || data.DeletionProtection.ValueBool() {
+		resp.Diagnostics.AddError(
+			"Folder is protected from deletion",
+			fmt.Sprintf(
+				"Destroying or replacing %q would delete the folder and everything in it. If that is intended, "+
+					"set deletion_protection = false, apply, and try again. To stop managing it and keep its "+
+					"contents, remove it from state instead (terraform state rm, or a removed block).",
+				path,
+			),
+		)
+		return
+	}
+	// DSM deletes a folder with everything in it. Unless that is asked
+	// for, only an empty folder is deleted.
+	if !data.ForceDestroy.ValueBool() {
+		list, err := f.client.List(ctx, path)
+		if err != nil {
+			resp.Diagnostics.AddError(
+				"Failed to check that the folder is empty",
+				fmt.Sprintf("Listing %q failed, so it was not deleted: %v", path, err),
+			)
+			return
+		}
+		if n := len(list.Files); n > 0 {
+			resp.Diagnostics.AddError(
+				"Folder is not empty",
+				fmt.Sprintf(
+					"%q holds %d files or folders, and destroying it would delete them. Empty it first, or set "+
+						"force_destroy = true and apply before destroying.",
+					path,
+					n,
+				),
+			)
+			return
+		}
+	}
 	_, err := f.client.Delete(ctx, []string{path}, true)
 	if err != nil {
 		if e := errors.Unwrap(err); e != nil {
@@ -144,6 +192,7 @@ func (f *FolderResource) Read(
 	req resource.ReadRequest,
 	resp *resource.ReadResponse,
 ) {
+	ctx = webapi.Repeatable(ctx)
 	var data FolderResourceModel
 
 	// Read Terraform configuration data into the model
@@ -180,10 +229,16 @@ func (f *FolderResource) Read(
 		return
 	}
 
-	if file.Additional.RealPath != data.RealPath.ValueString() {
-		data.RealPath = types.StringValue(file.Additional.RealPath)
-		resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+	data.RealPath = types.StringValue(file.Additional.RealPath)
+	// An import leaves this unset. It lives only in state, so it takes the
+	// default, which is what configuration has unless it says otherwise.
+	if data.DeletionProtection.IsNull() {
+		data.DeletionProtection = types.BoolValue(true)
 	}
+	if data.ForceDestroy.IsNull() {
+		data.ForceDestroy = types.BoolValue(false)
+	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
 
 // Update implements resource.Resource.
@@ -192,17 +247,19 @@ func (f *FolderResource) Update(
 	req resource.UpdateRequest,
 	resp *resource.UpdateResponse,
 ) {
-	var data FolderResourceModel
-
-	// Read Terraform configuration data into the model
-	resp.Diagnostics.Append(req.State.Get(ctx, &data)...)
-
-	if data.CreateParents.IsNull() {
-		data.CreateParents = types.BoolValue(true)
+	var plan, state FolderResourceModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() {
+		return
 	}
 
-	// Save data into Terraform state
-	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+	// A new path replaces the folder, so what changes here lives only in
+	// state: create_parents matters only when the folder is created, and
+	// deletion_protection only when it is destroyed. Saving the plan, not
+	// the prior state, is what makes such a change stick.
+	plan.RealPath = state.RealPath
+	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
 // Metadata implements resource.Resource.
@@ -221,12 +278,21 @@ func (f *FolderResource) Schema(
 	resp *resource.SchemaResponse,
 ) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "A file on the Synology NAS Folderstation.",
+		MarkdownDescription: "A folder in File Station.\n\n" +
+			"**The resource refuses to be destroyed while `deletion_protection` is `true`, which is the default.** " +
+			"Destroying a folder deletes it and everything in it, and so does a change of `path`, which replaces " +
+			"it. Set it to `false` and apply before destroying or replacing the folder. To stop managing a folder " +
+			"without deleting it, use `terraform state rm` or a `removed` block.\n\n" +
+			"Even then, only an empty folder is destroyed, unless `force_destroy` is `true`.",
 
 		Attributes: map[string]schema.Attribute{
 			"path": schema.StringAttribute{
-				MarkdownDescription: "A destination folder path starting with a shared folder to which files can be uploaded.",
-				Required:            true,
+				MarkdownDescription: "A destination folder path starting with a shared folder to which files can be uploaded. " +
+					"Changing it replaces the folder.",
+				Required: true,
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.RequiresReplace(),
+				},
 			},
 			"create_parents": schema.BoolAttribute{
 				MarkdownDescription: "If true, create parent directories if they do not exist.",
@@ -237,6 +303,23 @@ func (f *FolderResource) Schema(
 			"real_path": schema.StringAttribute{
 				MarkdownDescription: "The real path of the folder.",
 				Computed:            true,
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
+			},
+			"deletion_protection": schema.BoolAttribute{
+				MarkdownDescription: "Refuse to destroy or replace the folder. Defaults to `true`. Both delete the folder " +
+					"and everything in it, so this must be set to `false`, and applied, before either is allowed.",
+				Optional: true,
+				Computed: true,
+				Default:  booldefault.StaticBool(true),
+			},
+			"force_destroy": schema.BoolAttribute{
+				MarkdownDescription: "Destroy the folder even when it holds files or folders, which are deleted with it. " +
+					"Defaults to `false`: only an empty folder is destroyed.",
+				Optional: true,
+				Computed: true,
+				Default:  booldefault.StaticBool(false),
 			},
 		},
 	}
@@ -294,4 +377,10 @@ func (f *FolderResource) ImportState(
 			continue
 		}
 	}
+}
+
+// ImportID implements resourcewrap.ImportIDer: the resource is imported by
+// its path.
+func (*FolderResource) ImportID(ctx context.Context, state tfsdk.State) (string, diag.Diagnostics) {
+	return util.ImportIDFrom(ctx, state, "path")
 }

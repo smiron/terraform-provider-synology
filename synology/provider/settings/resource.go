@@ -3,10 +3,12 @@ package settings
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/setvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -17,12 +19,29 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/listplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/setplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/synology-community/go-synology"
+	"github.com/synology-community/terraform-provider-synology/synology/lockout"
+	"github.com/synology-community/terraform-provider-synology/synology/providerdata"
+	"github.com/synology-community/terraform-provider-synology/synology/util"
 	"github.com/synology-community/terraform-provider-synology/synology/webapi"
+	"github.com/synology-community/terraform-provider-synology/synology/writeguard"
 )
+
+// Settings pages name no object: the acceptance tests' write guard lets
+// their writes through only when settings writes are allowed.
+func init() {
+	for _, p := range pages {
+		writeguard.RegisterSettings(p.api)
+		if p.also != nil {
+			writeguard.RegisterSettings(p.also.api)
+		}
+	}
+}
 
 // page is one page of DSM's settings and the API behind it.
 type page struct {
@@ -41,6 +60,38 @@ type page struct {
 	readMethod  string
 	writeMethod string
 	fields      []field
+	// carry names DSM keys every write must hold, sent as DSM has them
+	// when configuration does not set them: DSM refuses a write of some
+	// pages without them.
+	carry []string
+	// prepare, if set, completes a write's parameters from DSM's answer,
+	// for keys DSM needs that are worked out rather than carried.
+	prepare func(params, current map[string]any)
+	// wrap, if set, is the name of the object a write's parameters go in:
+	// some APIs read their keys flat but take them inside one parameter.
+	wrap string
+	// ports names keys that hold a port a service of the NAS listens on. A
+	// write that moves one to the port the provider connects to DSM on is
+	// refused.
+	ports []string
+	// secrets are the page's credentials.
+	secrets []secret
+	// onlyChanged names fields a write holds only when they change, since
+	// writing one has effects even with the value DSM has.
+	onlyChanged []string
+	// check, if set, refuses a configuration that DSM's page would not
+	// take, naming the attribute at fault. Values may be null or unknown.
+	check func(config values) (string, error)
+	// also, if set, is a second API a change to one field goes to.
+	also *alsoWrite
+}
+
+// alsoWrite sends a field's new value to a second API, under param.
+type alsoWrite struct {
+	field   string
+	api     string
+	version int
+	param   string
 }
 
 // field is one attribute of a page.
@@ -68,8 +119,9 @@ func (p page) write() string {
 
 // pageResource is the resource for one page.
 type pageResource struct {
-	page   page
-	client synology.Api
+	page    page
+	client  synology.Api
+	options providerdata.Options
 }
 
 var (
@@ -163,6 +215,14 @@ func (r *pageResource) Schema(
 			case hi != nil:
 				validators = append(validators, int64validator.AtMost(*hi))
 			}
+			if c, ok := f.codec.(intCodec); ok {
+				if len(c.oneOf) > 0 {
+					validators = append(validators, int64validator.OneOf(c.oneOf...))
+				}
+				if len(c.noneOf) > 0 {
+					validators = append(validators, int64validator.NoneOf(c.noneOf...))
+				}
+			}
 			attrs[f.name] = schema.Int64Attribute{
 				MarkdownDescription: desc, Optional: true, Computed: true, Validators: validators,
 				PlanModifiers: []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
@@ -171,6 +231,9 @@ func (r *pageResource) Schema(
 			var validators []validator.String
 			if allowed := f.codec.allowed(); len(allowed) > 0 {
 				validators = append(validators, stringvalidator.OneOf(allowed...))
+			}
+			if c, ok := f.codec.(stringCodec); ok && c.maxLen > 0 {
+				validators = append(validators, stringvalidator.LengthAtMost(c.maxLen))
 			}
 			attrs[f.name] = schema.StringAttribute{
 				MarkdownDescription: desc, Optional: true, Computed: true, Validators: validators,
@@ -182,7 +245,23 @@ func (r *pageResource) Schema(
 				ElementType:   types.StringType,
 				PlanModifiers: []planmodifier.List{listplanmodifier.UseStateForUnknown()},
 			}
+		case kindStringSet:
+			var validators []validator.Set
+			if allowed := f.codec.allowed(); len(allowed) > 0 {
+				validators = append(
+					validators,
+					setvalidator.ValueStringsAre(stringvalidator.OneOf(allowed...)),
+				)
+			}
+			attrs[f.name] = schema.SetAttribute{
+				MarkdownDescription: desc, Optional: true, Computed: true, Validators: validators,
+				ElementType:   types.StringType,
+				PlanModifiers: []planmodifier.Set{setplanmodifier.UseStateForUnknown()},
+			}
 		}
+	}
+	for _, s := range r.page.secrets {
+		s.addAttributes(attrs)
 	}
 	resp.Schema = schema.Schema{MarkdownDescription: r.description(), Attributes: attrs}
 }
@@ -208,6 +287,7 @@ func (r *pageResource) Configure(
 		return
 	}
 	r.client = client
+	r.options = providerdata.OptionsOf(req.ProviderData)
 }
 
 // version is the API version to call: the page's, or the DSM's newest when
@@ -299,7 +379,13 @@ func (r *pageResource) decodeAll(dsm map[string]any) (values, error) {
 // apply brings DSM to what config sets, and returns the state to store: the
 // planned value of every attribute config sets, and for the others the value
 // in the plan, or DSM's when the plan has none yet.
-func (r *pageResource) apply(ctx context.Context, plan, config values) (values, diag.Diagnostics) {
+//
+// prior is the state before the change, nil on create: it says which secrets
+// were already sent.
+func (r *pageResource) apply(
+	ctx context.Context,
+	plan, config, prior values,
+) (values, diag.Diagnostics) {
 	var diags diag.Diagnostics
 
 	current, err := r.fetch(ctx)
@@ -322,6 +408,8 @@ func (r *pageResource) apply(ctx context.Context, plan, config values) (values, 
 		}
 		if !have.Equal(want) {
 			differing = append(differing, f.name)
+		} else if slices.Contains(r.page.onlyChanged, f.name) {
+			continue
 		}
 		if err := f.codec.encode(want, params, current); err != nil {
 			diags.AddError("Invalid setting", fmt.Sprintf("%s: %v", f.name, err))
@@ -329,8 +417,38 @@ func (r *pageResource) apply(ctx context.Context, plan, config values) (values, 
 		}
 	}
 
+	secrets := r.secretsToSend(plan, config, prior, current)
+	if err := r.refuseUnused(secrets, params, current); err != nil {
+		diags.AddError("Setting not in use", err.Error())
+		return nil, diags
+	}
+	for k, v := range secrets {
+		params[k] = v
+	}
+
 	after := current
-	if len(differing) > 0 {
+	if len(differing) > 0 || len(secrets) > 0 {
+		for _, k := range r.page.carry {
+			if _, set := params[k]; !set {
+				if have, ok := current[k]; ok {
+					params[k] = have
+				}
+			}
+		}
+		if r.page.prepare != nil {
+			r.page.prepare(params, current)
+		}
+		if err := lockout.Settings(r.options, r.page.api, current, params); err != nil {
+			diags.AddError("Refused: the change would lock the provider out", err.Error())
+			return nil, diags
+		}
+		if err := r.refusePorts(current, params); err != nil {
+			diags.AddError("Refused: the change would lock the provider out", err.Error())
+			return nil, diags
+		}
+		if r.page.wrap != "" {
+			params = map[string]any{r.page.wrap: params}
+		}
 		version, err := r.version(ctx)
 		if err == nil {
 			err = webapi.Write(func() error {
@@ -342,6 +460,17 @@ func (r *pageResource) apply(ctx context.Context, plan, config values) (values, 
 					version,
 					params,
 				)
+				if also := r.page.also; callErr == nil && also != nil &&
+					slices.Contains(differing, also.field) {
+					value, ok := config[also.field].(types.String)
+					if !ok {
+						return fmt.Errorf("%s: %T is not text", also.field, config[also.field])
+					}
+					_, callErr = webapi.Call(
+						ctx, r.client, also.api, "set", also.version,
+						webapi.Params{also.param: value.ValueString()},
+					)
+				}
 				return callErr
 			})
 		}
@@ -386,6 +515,8 @@ func (r *pageResource) apply(ctx context.Context, plan, config values) (values, 
 			out[f.name] = nullOf(f.codec.kind())
 		}
 	}
+	r.storeSecrets(out, plan)
+	notKept = append(notKept, r.secretsNotKept(secrets, after)...)
 	if len(notKept) > 0 {
 		sort.Strings(notKept)
 		diags.AddWarning(
@@ -401,6 +532,29 @@ func (r *pageResource) apply(ctx context.Context, plan, config values) (values, 
 	return out, diags
 }
 
+// refusePorts refuses a write that moves a port of the page's to the port
+// the provider connects to DSM on: a service there would take DSM's place.
+func (r *pageResource) refusePorts(current, params map[string]any) error {
+	if r.options.Port == 0 {
+		return nil
+	}
+	for _, k := range r.page.ports {
+		next, set := params[k]
+		if !set || fmt.Sprint(next) == fmt.Sprint(current[k]) {
+			continue
+		}
+		if n, err := asInt(next); err == nil && n == int64(r.options.Port) {
+			return fmt.Errorf(
+				"%s: the provider connects to DSM on port %d, and a service of the NAS listening there "+
+					"would cut it off. Choose another port",
+				k,
+				n,
+			)
+		}
+	}
+	return nil
+}
+
 func nullOf(k kind) attr.Value {
 	switch k {
 	case kindBool:
@@ -409,6 +563,8 @@ func nullOf(k kind) attr.Value {
 		return types.Int64Null()
 	case kindStringList:
 		return types.ListNull(types.StringType)
+	case kindStringSet:
+		return types.SetNull(types.StringType)
 	}
 	return types.StringNull()
 }
@@ -426,7 +582,7 @@ func (r *pageResource) Create(
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	out, diags := r.apply(ctx, plan, config)
+	out, diags := r.apply(ctx, plan, config, nil)
 	resp.Diagnostics.Append(diags...)
 	if resp.Diagnostics.HasError() {
 		return
@@ -444,12 +600,14 @@ func (r *pageResource) Update(
 ) {
 	plan, diags := getValues(ctx, req.Plan.Get)
 	resp.Diagnostics.Append(diags...)
+	prior, diags := getValues(ctx, req.State.Get)
+	resp.Diagnostics.Append(diags...)
 	config, diags := getValues(ctx, req.Config.Get)
 	resp.Diagnostics.Append(diags...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	out, diags := r.apply(ctx, plan, config)
+	out, diags := r.apply(ctx, plan, config, prior)
 	resp.Diagnostics.Append(diags...)
 	if resp.Diagnostics.HasError() {
 		return
@@ -465,6 +623,7 @@ func (r *pageResource) Read(
 	req resource.ReadRequest,
 	resp *resource.ReadResponse,
 ) {
+	ctx = webapi.Repeatable(ctx)
 	current, err := r.fetch(ctx)
 	if err != nil {
 		// Only a DSM that no longer has the API (its package was removed)
@@ -485,6 +644,12 @@ func (r *pageResource) Read(
 		resp.Diagnostics.AddError("Failed to read settings", err.Error())
 		return
 	}
+	prior, diags := getValues(ctx, req.State.Get)
+	resp.Diagnostics.Append(diags...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	r.storeSecrets(out, prior)
 	obj, diags := state(req.State.Schema.Type(), out)
 	resp.Diagnostics.Append(diags...)
 	resp.Diagnostics.Append(resp.State.Set(ctx, obj)...)
@@ -526,4 +691,10 @@ func (r *pageResource) ImportState(
 		return
 	}
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), r.page.name)...)
+}
+
+// ImportID implements resourcewrap.ImportIDer: the resource is imported by
+// its id.
+func (*pageResource) ImportID(ctx context.Context, state tfsdk.State) (string, diag.Diagnostics) {
+	return util.ImportIDFrom(ctx, state, "id")
 }

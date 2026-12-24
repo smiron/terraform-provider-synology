@@ -22,6 +22,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
 	client "github.com/synology-community/go-synology"
@@ -31,6 +32,8 @@ import (
 	"github.com/synology-community/go-synology/pkg/util/form"
 	"github.com/synology-community/terraform-provider-synology/synology/provider/container/models"
 	"github.com/synology-community/terraform-provider-synology/synology/provider/container/modifier"
+	"github.com/synology-community/terraform-provider-synology/synology/util"
+	"github.com/synology-community/terraform-provider-synology/synology/webapi"
 )
 
 // Ensure provider defined types fully satisfy framework interfaces.
@@ -533,6 +536,7 @@ func (f *ProjectResource) Read(
 	req resource.ReadRequest,
 	resp *resource.ReadResponse,
 ) {
+	ctx = webapi.Repeatable(ctx)
 	var state models.ProjectResourceModel
 
 	// Read Terraform configuration data into the model
@@ -1421,8 +1425,9 @@ func (f *ProjectResource) Schema(
 							Required:            true,
 						},
 						"content": schema.StringAttribute{
-							MarkdownDescription: "The content of the config.",
+							MarkdownDescription: "The content of the secret.",
 							Optional:            true,
+							Sensitive:           true,
 							Computed:            true,
 							PlanModifiers: []planmodifier.String{
 								stringplanmodifier.UseStateForUnknown(),
@@ -1580,4 +1585,13 @@ func (f *ProjectResource) findProject(ctx context.Context, id string) (*docker.P
 		return full, nil
 	}
 	return proj, nil
+}
+
+// ImportID implements resourcewrap.ImportIDer: the resource is imported by
+// its name.
+func (*ProjectResource) ImportID(
+	ctx context.Context,
+	state tfsdk.State,
+) (string, diag.Diagnostics) {
+	return util.ImportIDFrom(ctx, state, "name")
 }

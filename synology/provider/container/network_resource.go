@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -20,6 +21,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-log/tflog"
 	client "github.com/synology-community/go-synology"
 	"github.com/synology-community/go-synology/pkg/api/docker"
+	"github.com/synology-community/terraform-provider-synology/synology/webapi"
 )
 
 // Ensure provider defined types fully satisfy framework interfaces.
@@ -49,6 +51,43 @@ type NetworkResourceModel struct {
 	IPv6Gateway       types.String `tfsdk:"ipv6_gateway"`
 	IPv6IPRange       types.String `tfsdk:"ipv6_ip_range"`
 	DisableMasquerade types.Bool   `tfsdk:"disable_masquerade"`
+	Containers        types.Set    `tfsdk:"containers"`
+}
+
+// toNetwork is the network the plan describes, as DSM creates it.
+func (m NetworkResourceModel) toNetwork() docker.Network {
+	return docker.Network{
+		Name:              m.Name.ValueString(),
+		Driver:            m.Driver.ValueString(),
+		Subnet:            m.Subnet.ValueString(),
+		IPRange:           m.IPRange.ValueString(),
+		Gateway:           m.Gateway.ValueString(),
+		DisableMasquerade: m.DisableMasquerade.ValueBool(),
+		EnableIPv6:        m.EnableIPv6.ValueBool(),
+		IPv6Subnet:        m.IPv6Subnet.ValueString(),
+		IPv6Gateway:       m.IPv6Gateway.ValueString(),
+		IPv6IPRange:       m.IPv6IPRange.ValueString(),
+	}
+}
+
+// fromDSM sets the model to the network as DSM has it.
+func (m *NetworkResourceModel) fromDSM(network docker.Network) {
+	m.ID = types.StringValue(network.ID)
+	m.Name = types.StringValue(network.Name)
+	m.Driver = types.StringValue(network.Driver)
+	m.Subnet = types.StringValue(network.Subnet)
+	m.IPRange = types.StringValue(network.IPRange)
+	m.Gateway = types.StringValue(network.Gateway)
+	m.EnableIPv6 = types.BoolValue(network.EnableIPv6)
+	m.IPv6Subnet = types.StringValue(network.IPv6Subnet)
+	m.IPv6Gateway = types.StringValue(network.IPv6Gateway)
+	m.IPv6IPRange = types.StringValue(network.IPv6IPRange)
+	m.DisableMasquerade = types.BoolValue(network.DisableMasquerade)
+	containers := make([]attr.Value, 0, len(network.Containers))
+	for _, c := range network.Containers {
+		containers = append(containers, types.StringValue(c))
+	}
+	m.Containers = types.SetValueMust(types.StringType, containers)
 }
 
 type NetworkResourceIdentityModel struct {
@@ -160,6 +199,12 @@ func (r *NetworkResource) Schema(
 					stringplanmodifier.UseStateForUnknown(),
 				},
 			},
+			"containers": schema.SetAttribute{
+				MarkdownDescription: "The containers attached to the network, by name. A change to the network " +
+					"recreates it and attaches them again.",
+				ElementType: types.StringType,
+				Computed:    true,
+			},
 		},
 	}
 }
@@ -227,15 +272,7 @@ func (r *NetworkResource) Create(
 	})
 
 	// Create the network using data from the plan (not identity)
-	if err := r.client.NetworkCreate(ctx, docker.Network{
-		Name:       data.Name.ValueString(),
-		Driver:     data.Driver.ValueString(),
-		Subnet:     data.Subnet.ValueString(),
-		IPRange:    data.IPRange.ValueString(),
-		Gateway:    data.Gateway.ValueString(),
-		EnableIPv6: data.EnableIPv6.ValueBool(),
-		IPv6Subnet: data.IPv6Subnet.ValueString(),
-	}); err != nil {
+	if err := r.client.NetworkCreate(ctx, data.toNetwork()); err != nil {
 		resp.Diagnostics.AddError(
 			"Client Error",
 			fmt.Sprintf("Unable to create network, got error: %s", err),
@@ -252,14 +289,7 @@ func (r *NetworkResource) Create(
 		return
 	}
 
-	// Set the ID and other computed fields
-	data.ID = types.StringValue(network.ID)
-	data.Name = types.StringValue(network.Name)
-	data.Driver = types.StringValue(network.Driver)
-	data.Subnet = types.StringValue(network.Subnet)
-	data.IPRange = types.StringValue(network.IPRange)
-	data.Gateway = types.StringValue(network.Gateway)
-	data.EnableIPv6 = types.BoolValue(network.EnableIPv6)
+	data.fromDSM(*network)
 
 	// Set identity data for this resource
 	identityData.ID = types.StringValue(network.ID)
@@ -284,6 +314,7 @@ func (r *NetworkResource) Read(
 	req resource.ReadRequest,
 	resp *resource.ReadResponse,
 ) {
+	ctx = webapi.Repeatable(ctx)
 	var data NetworkResourceModel
 	var identityData NetworkResourceIdentityModel
 
@@ -359,17 +390,7 @@ func (r *NetworkResource) Read(
 	}
 
 	// Update both models with the network data
-	data.ID = types.StringValue(network.ID)
-	data.Name = types.StringValue(network.Name)
-	data.Driver = types.StringValue(network.Driver)
-	data.Subnet = types.StringValue(network.Subnet)
-	data.IPRange = types.StringValue(network.IPRange)
-	data.Gateway = types.StringValue(network.Gateway)
-	data.EnableIPv6 = types.BoolValue(network.EnableIPv6)
-	data.IPv6Subnet = types.StringValue(network.IPv6Subnet)
-	data.IPv6Gateway = types.StringValue(network.IPv6Gateway)
-	data.IPv6IPRange = types.StringValue(network.IPv6IPRange)
-	data.DisableMasquerade = types.BoolValue(network.DisableMasquerade)
+	data.fromDSM(*network)
 
 	identityData.ID = types.StringValue(network.ID)
 	identityData.Name = types.StringValue(network.Name)
@@ -468,8 +489,9 @@ func (r *NetworkResource) Update(
 		"id": identityData.ID.ValueString(),
 	})
 
-	// Create the network with updated values
-	if err := r.client.NetworkCreate(ctx, *network); err != nil {
+	// Create the network as the plan describes it. This used to send the
+	// network as it was before the delete, so every change was lost.
+	if err := r.client.NetworkCreate(ctx, data.toNetwork()); err != nil {
 		resp.Diagnostics.AddError(
 			"Client Error",
 			fmt.Sprintf("Unable to create network after deletion, got error: %s", err),
@@ -477,18 +499,20 @@ func (r *NetworkResource) Update(
 		return
 	}
 
-	if err := r.client.NetworkUpdate(ctx, docker.NetworkUpdateRequest{
-		Name:       identityData.Name.ValueString(),
-		Containers: containers, // Re-add containers to the network
-	}); err != nil {
-		resp.Diagnostics.AddError(
-			"Client Error",
-			fmt.Sprintf("Unable to update network after creation, got error: %s", err),
-		)
-		return
+	if len(containers) > 0 {
+		if err := r.client.NetworkUpdate(ctx, docker.NetworkUpdateRequest{
+			Name:       data.Name.ValueString(),
+			Containers: containers, // Re-add containers to the network
+		}); err != nil {
+			resp.Diagnostics.AddError(
+				"Client Error",
+				fmt.Sprintf("Unable to update network after creation, got error: %s", err),
+			)
+			return
+		}
 	}
 
-	network, err = r.client.NetworkGetByName(ctx, identityData.Name.ValueString())
+	network, err = r.client.NetworkGetByName(ctx, data.Name.ValueString())
 	if err != nil {
 		resp.Diagnostics.AddError(
 			"Client Error",
@@ -497,17 +521,7 @@ func (r *NetworkResource) Update(
 		return
 	}
 
-	data.ID = types.StringValue(network.ID)
-	data.Name = types.StringValue(network.Name)
-	data.Driver = types.StringValue(network.Driver)
-	data.Subnet = types.StringValue(network.Subnet)
-	data.IPRange = types.StringValue(network.IPRange)
-	data.Gateway = types.StringValue(network.Gateway)
-	data.EnableIPv6 = types.BoolValue(network.EnableIPv6)
-	data.IPv6Subnet = types.StringValue(network.IPv6Subnet)
-	data.IPv6Gateway = types.StringValue(network.IPv6Gateway)
-	data.IPv6IPRange = types.StringValue(network.IPv6IPRange)
-	data.DisableMasquerade = types.BoolValue(network.DisableMasquerade)
+	data.fromDSM(*network)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 
