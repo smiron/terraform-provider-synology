@@ -5,7 +5,7 @@ description: |-
   One installed package, as Package Center > Installed shows it. Reading a package that is not installed is an error.
 ---
 
-# Core: Package (Data Source)
+# synology_core_package (Data Source)
 
 One installed package, as Package Center > Installed shows it. Reading a package that is not installed is an error.
 

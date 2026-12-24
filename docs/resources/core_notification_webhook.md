@@ -6,7 +6,7 @@ description: |-
   The URL and headers often carry a token, so they are write-only: sent with every write, never stored, and DSM's copy is never read. Change url_wo_version to send them when only they changed.Creating refuses a name DSM already lists: import it instead, by its id. DSM gives no id when it creates a webhook, so the new one is found by its name.The provider never sends a test message. SMS and LINE webhooks are not managed.Destroying deletes the webhook.
 ---
 
-# Core: Notification Webhook (Resource)
+# synology_core_notification_webhook (Resource)
 
 A webhook DSM sends notifications to (Control Panel > Notification > Webhooks): a URL it calls with each message.
 

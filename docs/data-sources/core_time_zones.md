@@ -5,7 +5,7 @@ description: |-
   The time zones DSM offers in Control Panel > Regional Options > Time, in DSM's order (by offset). synology_settings_time takes a zone's name as its timezone.
 ---
 
-# Core: Time Zones (Data Source)
+# synology_core_time_zones (Data Source)
 
 The time zones DSM offers in Control Panel > Regional Options > Time, in DSM's order (by offset). `synology_settings_time` takes a zone's `name` as its `timezone`.
 

@@ -7,7 +7,7 @@ description: |-
   DSM API: SYNO.Core.Terminal, version 3, methods get and set. For a setting this resource does not have, use synology_api_settings with that API.
 ---
 
-# Settings: Terminal (Resource)
+# synology_settings_terminal (Resource)
 
 The settings of Control Panel > Terminal & SNMP > Terminal.
 

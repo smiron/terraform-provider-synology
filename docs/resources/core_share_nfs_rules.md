@@ -6,7 +6,7 @@ description: |-
   The list is complete and ordered: DSM's rules become exactly these, in this order, which is the order DSM goes through them. DSM keeps the rules whether the NFS service is on or off (synology_settings_nfs). Creating refuses a shared folder that already has rules: import them instead. An apply that finds the rules changed in DSM since the plan stops. Destroying removes every rule, which ends NFS access to the shared folder.
 ---
 
-# Core: Share Nfs Rules (Resource)
+# synology_core_share_nfs_rules (Resource)
 
 The NFS rules of a shared folder (Control Panel > Shared Folder > Edit > NFS Permissions): which hosts may mount it, and how.
 

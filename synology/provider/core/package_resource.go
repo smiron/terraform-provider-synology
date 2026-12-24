@@ -416,27 +416,7 @@ func (p *PackageResource) Schema(
 
 Install, configure, and manage Synology packages with optional wizard configuration for initial setup.
 
-**The resource refuses to be destroyed while ` + "`deletion_protection`" + ` is ` + "`true`" + `, which is the default.** Destroying a package uninstalls it, which can remove the data it owns, and so does any change that replaces it, such as a new ` + "`version`" + `. Set it to ` + "`false`" + ` and apply before destroying or replacing the package. To stop managing a package without uninstalling it, use ` + "`terraform state rm`" + ` or a ` + "`removed`" + ` block.
-
-## Example Usage
-
-` + "```hcl" + `
-# Install MariaDB with wizard configuration
-resource "synology_core_package" "mariadb" {
-  name = "MariaDB10"
-  
-  wizard = {
-    port              = "3306"
-    new_root_password = "secure-password"
-  }
-}
-
-# Install Docker package
-resource "synology_core_package" "docker" {
-  name = "Docker"
-}
-` + "```" + `
-`,
+**The resource refuses to be destroyed while ` + "`deletion_protection`" + ` is ` + "`true`" + `, which is the default.** Destroying a package uninstalls it, which can remove the data it owns, and so does any change that replaces it, such as a new ` + "`version`" + `. Set it to ` + "`false`" + ` and apply before destroying or replacing the package. To stop managing a package without uninstalling it, use ` + "`terraform state rm`" + ` or a ` + "`removed`" + ` block.`,
 
 		Attributes: map[string]schema.Attribute{
 			"name": schema.StringAttribute{

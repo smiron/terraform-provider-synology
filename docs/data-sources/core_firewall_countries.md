@@ -5,7 +5,7 @@ description: |-
   The countries a firewall rule's source can name (Edit Rules > Source IP > Location), as DSM's GeoIP database knows them.
 ---
 
-# Core: Firewall Countries (Data Source)
+# synology_core_firewall_countries (Data Source)
 
 The countries a firewall rule's source can name (Edit Rules > Source IP > Location), as DSM's GeoIP database knows them.
 

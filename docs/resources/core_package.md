@@ -5,50 +5,15 @@ description: |-
   Manages packages on a Synology NAS using the Package Center API.
   Install, configure, and manage Synology packages with optional wizard configuration for initial setup.
   The resource refuses to be destroyed while deletion_protection is true, which is the default. Destroying a package uninstalls it, which can remove the data it owns, and so does any change that replaces it, such as a new version. Set it to false and apply before destroying or replacing the package. To stop managing a package without uninstalling it, use terraform state rm or a removed block.
-  Example Usage
-  
-  # Install MariaDB with wizard configuration
-  resource "synology_core_package" "mariadb" {
-    name = "MariaDB10"
-    
-    wizard = {
-      port              = "3306"
-      new_root_password = "secure-password"
-    }
-  }
-  
-  # Install Docker package
-  resource "synology_core_package" "docker" {
-    name = "Docker"
-  }
 ---
 
-# Core: Package (Resource)
+# synology_core_package (Resource)
 
 Manages packages on a Synology NAS using the Package Center API.
 
 Install, configure, and manage Synology packages with optional wizard configuration for initial setup.
 
 **The resource refuses to be destroyed while `deletion_protection` is `true`, which is the default.** Destroying a package uninstalls it, which can remove the data it owns, and so does any change that replaces it, such as a new `version`. Set it to `false` and apply before destroying or replacing the package. To stop managing a package without uninstalling it, use `terraform state rm` or a `removed` block.
-
-## Example Usage
-
-```hcl
-# Install MariaDB with wizard configuration
-resource "synology_core_package" "mariadb" {
-  name = "MariaDB10"
-  
-  wizard = {
-    port              = "3306"
-    new_root_password = "secure-password"
-  }
-}
-
-# Install Docker package
-resource "synology_core_package" "docker" {
-  name = "Docker"
-}
-```
 
 ## Example Usage
 
@@ -102,3 +67,12 @@ resource "synology_core_package" "plex" {
 - `version` (String) The package version. Changing it reinstalls the package, because DSM offers no in-place upgrade through this API.
 - `volume_path` (String) The volume to install the package onto, for example `/volume1`. Optional. When omitted the volume is resolved from DSM's package settings: its configured default if it has one, otherwise the NAS's only volume. On a multi-volume NAS with no configured default, leaving this unset is an error rather than an arbitrary choice — which volume a package lands on decides where its data lives, and DSM offers no way to move it afterwards. Changing this reinstalls the package for the same reason.
 - `wizard` (Map of String) Wizard configuration values, consumed only during installation.
+
+## Import
+
+Import is supported using the following syntax:
+
+```shell
+# Import by the package's ID in DSM, such as ContainerManager.
+terraform import synology_core_package.container_manager ContainerManager
+```

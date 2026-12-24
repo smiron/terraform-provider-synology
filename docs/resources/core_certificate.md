@@ -7,7 +7,7 @@ description: |-
   The default certificate, and the one that serves DSM's own web pages, are never replaced, renamed or deleted here: a new key there would break the provider's own connection, which may pin the old one. A certificate that still serves services is not deleted.
 ---
 
-# Core: Certificate (Resource)
+# synology_core_certificate (Resource)
 
 A TLS certificate in DSM (Control Panel > Security > Certificate), imported from PEM.
 

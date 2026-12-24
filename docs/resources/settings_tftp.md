@@ -7,7 +7,7 @@ description: |-
   DSM API: SYNO.Core.TFTP, version 1, methods get and set. For a setting this resource does not have, use synology_api_settings with that API.
 ---
 
-# Settings: Tftp (Resource)
+# synology_settings_tftp (Resource)
 
 The settings of Control Panel > File Services > Advanced > TFTP. **TFTP has no sign-in:** every client in the allowed range can read the root folder, and with `read_write` change and overwrite what is in it. DSM's default range, `0.0.0.0` to `255.255.255.255`, allows every client: set a narrow range before turning TFTP on, choose a root folder that holds only what TFTP clients need, and keep TFTP (UDP port 69) unreachable from the internet. DSM keeps the root folder once it has one, also when TFTP is turned off.
 

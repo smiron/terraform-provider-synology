@@ -5,7 +5,7 @@ description: |-
   The names the firewall keys rules by, as the interface menu of Control Panel > Security > Firewall > Edit Rules lists them, sorted.
 ---
 
-# Core: Firewall Adapters (Data Source)
+# synology_core_firewall_adapters (Data Source)
 
 The names the firewall keys rules by, as the interface menu of Control Panel > Security > Firewall > Edit Rules lists them, sorted.
 

@@ -6,7 +6,7 @@ description: |-
   Ports and domains are not managed: they open new listeners. DSM's own pages and API (webman, webapi) are refused. Destroying the resource puts back the alias the application had before.
 ---
 
-# Core: Application Portal (Resource)
+# synology_core_application_portal (Resource)
 
 An application's alias in the login portal (Control Panel > Login Portal > Applications), such as `files` for File Station at `https://nas:5001/files`.
 

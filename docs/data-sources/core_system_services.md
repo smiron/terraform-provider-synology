@@ -5,7 +5,7 @@ description: |-
   DSM's system services, as the firewall's rule editor lists them under Select from a list of built-in applications, with whether each is enabled and running, sorted by ID.
 ---
 
-# Core: System Services (Data Source)
+# synology_core_system_services (Data Source)
 
 DSM's system services, as the firewall's rule editor lists them under Select from a list of built-in applications, with whether each is enabled and running, sorted by ID.
 

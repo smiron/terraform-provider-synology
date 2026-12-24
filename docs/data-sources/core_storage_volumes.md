@@ -5,7 +5,7 @@ description: |-
   Every internal volume, as Storage Manager lists them, sorted by path. DSM answers once it has looked at every drive, which can take minutes after a start.
 ---
 
-# Core: Storage Volumes (Data Source)
+# synology_core_storage_volumes (Data Source)
 
 Every internal volume, as Storage Manager lists them, sorted by path. DSM answers once it has looked at every drive, which can take minutes after a start.
 

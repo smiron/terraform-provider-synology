@@ -4,40 +4,9 @@ subcategory: "Filestation"
 description: |-
   Creates a cloud-init ISO file on Synology File Station.
   Generates a cloud-init ISO from user-data, meta-data, and network-config for virtual machine provisioning. The ISO can be mounted to VMs for automated configuration.
-  Example Usage
-  
-  resource "synology_filestation_cloud_init" "vm_config" {
-    path           = "/volume1/vms/cloud-init.iso"
-    create_parents = true
-    overwrite      = true
-    
-    user_data = <<-EOF
-      #cloud-config
-      users:
-        - name: admin
-          groups: sudo
-          shell: /bin/bash
-          sudo: ['ALL=(ALL) NOPASSWD:ALL']
-          ssh_authorized_keys:
-            - ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAB...
-      
-      packages:
-        - docker.io
-        - nginx
-    EOF
-    
-    network_config = <<-EOF
-      version: 2
-      ethernets:
-        eth0:
-          dhcp4: true
-    EOF
-  }
-  
-  See examples/resources/synology_filestation_cloud_init https://github.com/synology-community/terraform-provider-synology/tree/main/examples/resources/synology_filestation_cloud_init for more examples.
 ---
 
-# Filestation: Cloud Init (Resource)
+# synology_filestation_cloud_init (Resource)
 
 Creates a cloud-init ISO file on Synology File Station.
 
@@ -45,46 +14,32 @@ Generates a cloud-init ISO from user-data, meta-data, and network-config for vir
 
 ## Example Usage
 
-```hcl
-resource "synology_filestation_cloud_init" "vm_config" {
-  path           = "/volume1/vms/cloud-init.iso"
+```terraform
+# A path in File Station starts with the shared folder, not with the volume.
+resource "synology_filestation_cloud_init" "vm" {
+  path           = "/isos/cloud-init.iso"
   create_parents = true
   overwrite      = true
-  
-  user_data = <<-EOF
+
+  user_data = <<-EOT
     #cloud-config
     users:
-      - name: admin
+      - name: ops
         groups: sudo
         shell: /bin/bash
-        sudo: ['ALL=(ALL) NOPASSWD:ALL']
+        sudo: ["ALL=(ALL) NOPASSWD:ALL"]
         ssh_authorized_keys:
-          - ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAB...
-    
+          - ${file("${path.module}/id_ed25519.pub")}
     packages:
-      - docker.io
       - nginx
-  EOF
-  
-  network_config = <<-EOF
+  EOT
+
+  network_config = <<-EOT
     version: 2
     ethernets:
       eth0:
         dhcp4: true
-  EOF
-}
-```
-
-See [examples/resources/synology_filestation_cloud_init](https://github.com/synology-community/terraform-provider-synology/tree/main/examples/resources/synology_filestation_cloud_init) for more examples.
-
-## Example Usage
-
-```terraform
-resource "synology_filestation_cloud_init" "foo" {
-  path           = "/data/foo/bar/test.iso"
-  user_data      = "#cloud-config\n\nusers:\n  - name: test\n    groups: sudo\n    shell: /bin/bash\n    sudo: ['ALL=(ALL) NOPASSWD:ALL']\n    ssh_authorized_keys:\n      - ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDf7"
-  create_parents = true
-  overwrite      = true
+  EOT
 }
 ```
 

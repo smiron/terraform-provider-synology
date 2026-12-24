@@ -15,7 +15,7 @@ description: |-
   }
 ---
 
-# Api: (Data Source)
+# synology_api (Data Source)
 
 Reads from any DSM API, for values that have no data source of their own.
 

@@ -6,7 +6,7 @@ description: |-
   DSM does not contact the registry when the entry is written, so a wrong URL or password shows only when an image is pulled.The entry is never made the active registry here, and its mirrors are never written: a change of mirrors restarts Docker. Choose the active registry in Container Manager.The built-in Docker Hub entry is not managed: it cannot be created, changed, imported or deleted here.Creating refuses a name DSM already lists: import it instead, by name.Destroying deletes the entry. It is refused while the entry is the active registry.
 ---
 
-# Container: Registry (Resource)
+# synology_container_registry (Resource)
 
 A Docker registry entry in Container Manager (Container Manager > Registry > Settings).
 

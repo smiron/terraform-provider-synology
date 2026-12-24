@@ -107,7 +107,7 @@ func (f *ImageResource) Schema(
 				},
 			},
 			"content_base64": schema.StringAttribute{
-				MarkdownDescription: "Base64-encoded file contents to upload as a guest image. Use with the `provider::synology::iso()` function.",
+				MarkdownDescription: "Base64-encoded file contents to upload as a guest image. Use with the `provider::synology::isobase64()` function.",
 				Optional:            true,
 				Sensitive:           true,
 				PlanModifiers: []planmodifier.String{

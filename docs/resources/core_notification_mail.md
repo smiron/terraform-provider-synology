@@ -6,7 +6,7 @@ description: |-
   Only what you set is managed. A setting left out keeps DSM's value; it is read into state.DSM takes the whole form at once: a write sends every setting, those left out as DSM has them. The SMTP sign-in is sent only when configuration sets smtp_auth_enabled, smtp_username or sends the password; DSM keeps the stored password unless it is sent.Sign-in with Google or Microsoft (OAuth) is not managed: while DSM uses it, the resource refuses to write, since the SMTP form would replace it.DSM stores the SMTP port only while mail is on, so a port change is refused while enabled is false.Recipients are not managed here, and the provider never sends a test mail.Destroying the resource leaves DSM's mail settings as they are.
 ---
 
-# Core: Notification Mail (Resource)
+# synology_core_notification_mail (Resource)
 
 DSM's e-mail notifications through an SMTP server (Control Panel > Notification > Email). There is one per NAS.
 

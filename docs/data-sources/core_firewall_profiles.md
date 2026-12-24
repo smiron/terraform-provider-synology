@@ -5,7 +5,7 @@ description: |-
   The names of the firewall profiles (Control Panel > Security > Firewall > Firewall Profile), sorted. synology_settings_firewall chooses the one in force.
 ---
 
-# Core: Firewall Profiles (Data Source)
+# synology_core_firewall_profiles (Data Source)
 
 The names of the firewall profiles (Control Panel > Security > Firewall > Firewall Profile), sorted. `synology_settings_firewall` chooses the one in force.
 

@@ -5,7 +5,7 @@ description: |-
   DSM's link aggregations (Control Panel > Network > Network Interface > Create > Create Bond), sorted by name. A NAS without one, and a Virtual DSM, has none. A field DSM does not return is null.
 ---
 
-# Core: Network Bonds (Data Source)
+# synology_core_network_bonds (Data Source)
 
 DSM's link aggregations (Control Panel > Network > Network Interface > Create > Create Bond), sorted by name. A NAS without one, and a Virtual DSM, has none. A field DSM does not return is null.
 

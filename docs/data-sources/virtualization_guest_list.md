@@ -5,7 +5,7 @@ description: |-
   GuestList data source
 ---
 
-# Virtualization: Guest List (Data Source)
+# synology_virtualization_guest_list (Data Source)
 
 GuestList data source
 
@@ -15,7 +15,7 @@ GuestList data source
 data "synology_virtualization_guest_list" "all" {}
 
 output "all_guests" {
-  value = data.synology_virtualization_guest_list.all.guests
+  value = data.synology_virtualization_guest_list.all.guest
 }
 ```
 

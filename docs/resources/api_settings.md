@@ -9,7 +9,7 @@ description: |-
   It can be imported by the API's name, which brings in every key DSM returns, or by its arguments as JSON, which brings in only the keys you manage so that the first plan shows no change. See Import below.
 ---
 
-# Api: Settings (Resource)
+# synology_api_settings (Resource)
 
 Manages the settings behind one DSM API: a Control Panel page such as Terminal, SMB or Auto Block, or a package's settings.
 

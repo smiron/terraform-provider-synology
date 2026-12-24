@@ -7,7 +7,7 @@ description: |-
   DSM API: SYNO.Core.MediaIndexing.Scheduler, version 1, methods get and set. For a setting this resource does not have, use synology_api_settings with that API.
 ---
 
-# Settings: Media Indexing Schedule (Resource)
+# synology_settings_media_indexing_schedule (Resource)
 
 The settings of Control Panel > Indexing Service. When DSM indexes photos, music and videos. A write sends the mode, and in `schedule` mode the days, start hour and duration with it, as DSM takes the schedule whole.
 

@@ -5,7 +5,7 @@ description: |-
   Every task Control Panel > Task Scheduler lists, of every kind (scripts, tasks DSM and packages created, and triggered tasks), sorted by ID.
 ---
 
-# Core: Tasks (Data Source)
+# synology_core_tasks (Data Source)
 
 Every task Control Panel > Task Scheduler lists, of every kind (scripts, tasks DSM and packages created, and triggered tasks), sorted by ID.
 

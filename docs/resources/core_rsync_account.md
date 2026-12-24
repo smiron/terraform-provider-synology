@@ -6,7 +6,7 @@ description: |-
   The password is write-only: it is sent when the account is created and whenever password_wo_version changes, never stored in state, and cannot be read back. Creating an account a user already has is refused: import it instead, by the user's name. Destroying the resource removes the account; the DSM user stays. Deleting the DSM user deletes its account too.
 ---
 
-# Core: Rsync Account (Resource)
+# synology_core_rsync_account (Resource)
 
 An rsync account (Control Panel > File Services > rsync > Edit rsync Account): a password of its own a DSM user signs in to the rsync service with, used while rsync accounts are enabled there.
 

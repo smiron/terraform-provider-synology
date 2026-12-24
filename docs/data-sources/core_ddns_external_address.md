@@ -5,7 +5,7 @@ description: |-
   The external address DSM shows in Control Panel > External Access > DDNS: the address the NAS is seen from on the Internet. DSM asks a Synology service for it, so reading can be slow, and an address is null when DSM is offline or has none.
 ---
 
-# Core: Ddns External Address (Data Source)
+# synology_core_ddns_external_address (Data Source)
 
 The external address DSM shows in Control Panel > External Access > DDNS: the address the NAS is seen from on the Internet. DSM asks a Synology service for it, so reading can be slow, and an address is null when DSM is offline or has none.
 

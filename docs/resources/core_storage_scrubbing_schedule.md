@@ -8,7 +8,7 @@ description: |-
   Destroying the resource only removes it from Terraform: DSM keeps what it has then.
 ---
 
-# Core: Storage Scrubbing Schedule (Resource)
+# synology_core_storage_scrubbing_schedule (Resource)
 
 The data scrubbing schedule (Storage Manager > Storage > Global Settings > Data Scrubbing): whether DSM scrubs storage spaces on a schedule, how often, which spaces in which order, and in which hours. Scrubbing reads every disk of a space and slows it down while it runs.
 

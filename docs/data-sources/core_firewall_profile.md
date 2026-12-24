@@ -5,7 +5,7 @@ description: |-
   One firewall profile's rules (Control Panel > Security > Firewall > Edit Rules), by network interface. Reading a profile DSM does not have is an error. A rule's field DSM does not return is null.
 ---
 
-# Core: Firewall Profile (Data Source)
+# synology_core_firewall_profile (Data Source)
 
 One firewall profile's rules (Control Panel > Security > Firewall > Edit Rules), by network interface. Reading a profile DSM does not have is an error. A rule's field DSM does not return is null.
 

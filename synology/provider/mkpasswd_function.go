@@ -31,8 +31,11 @@ func (f *MkPasswdFunction) Definition(
 	resp *function.DefinitionResponse,
 ) {
 	resp.Definition = function.Definition{
-		Summary:     "Creates a sha512 password hash that can be used with cloudinit.",
-		Description: "Given a string password, returns the sha512 password hash.",
+		Summary: "Hashes a password with SHA-512",
+		MarkdownDescription: "Returns the password's SHA-512 hash, as cloud-init takes it.\n\n" +
+			"**Each call returns another hash,** because the salt is random. Terraform refuses that in a " +
+			"resource's arguments: the apply fails with an inconsistent result. Use the " +
+			"`synology_password` resource there, which keeps the hash in state.",
 
 		Parameters: []function.Parameter{
 			function.StringParameter{

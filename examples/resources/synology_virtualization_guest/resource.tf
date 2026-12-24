@@ -1,17 +1,24 @@
-resource "synology_virtualization_guest" "foo" {
-  name         = "testvm"
+resource "synology_virtualization_guest" "ubuntu" {
+  name         = "ubuntu"
   storage_name = "default"
 
-  vcpu_num  = 4
-  vram_size = 4096
+  vcpu_num  = 2
+  vram_size = 4096 # MB
 
   network {
     name = "default"
   }
 
   disk {
-    size = 20000
+    size = 20000 # MB
   }
+
+  iso {
+    image_id = synology_virtualization_image.ubuntu.id
+    boot     = true
+  }
+
+  run = true
 }
 
 # A Virtual DSM made in Virtual Machine Manager: import it by its name.

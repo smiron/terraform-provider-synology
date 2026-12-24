@@ -7,7 +7,7 @@ description: |-
   Rules that deny or restrict are written first, then removals, then rules that allow from everywhere, so that no principal holds more access between the calls than either configuration grants. Destroying the resource leaves the rules in DSM as they are.
 ---
 
-# Core: Application Privileges (Resource)
+# synology_core_application_privileges (Resource)
 
 The rules of one application for local users and groups (Control Panel > Application Privileges). The resource is authoritative for local users and groups: a rule for one the configuration does not list is removed. The default privilege (DSM's `everyone` rule) and the rules of directory accounts are neither shown nor changed.
 

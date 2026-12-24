@@ -7,7 +7,7 @@ description: |-
   DSM API: SYNO.SupportService.Setting, version 1, methods get and set. For a setting this resource does not have, use synology_api_settings with that API.
 ---
 
-# Settings: Fast Support (Resource)
+# synology_settings_fast_support (Resource)
 
 The settings of Support Center > Support Services. Lets Synology support collect system information from this NAS, which sends data about it to Synology; it needs a Synology Account signed in to DSM. The provider writes it only when configuration sets `enabled` to a value DSM does not have: DSM refuses a write of the value it has (error 10002). DSM offers version 2 of the API, but its get fails there, so version 1 is used.
 

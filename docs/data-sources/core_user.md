@@ -5,7 +5,7 @@ description: |-
   One local user, as Control Panel > User & Group > User shows it. Reading a user DSM does not have is an error.
 ---
 
-# Core: User (Data Source)
+# synology_core_user (Data Source)
 
 One local user, as Control Panel > User & Group > User shows it. Reading a user DSM does not have is an error.
 

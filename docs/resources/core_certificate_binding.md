@@ -6,7 +6,7 @@ description: |-
   Every service DSM lists is served by exactly one certificate; a reverse proxy rule appears as subscriber ReverseProxy with its id as service. DSM's own web service (system/default) is never moved here: the provider's own connection depends on it. Destroying the resource moves the service back to the certificate it had, unless restore_on_destroy is false.
 ---
 
-# Core: Certificate Binding (Resource)
+# synology_core_certificate_binding (Resource)
 
 Which certificate one DSM service uses (Control Panel > Security > Certificate > Settings).
 

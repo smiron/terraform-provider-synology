@@ -5,7 +5,7 @@ description: |-
   One local group and its members, as Control Panel > User & Group > Group shows them. Reading a group DSM does not have is an error.
 ---
 
-# Core: Group (Data Source)
+# synology_core_group (Data Source)
 
 One local group and its members, as Control Panel > User & Group > Group shows them. Reading a group DSM does not have is an error.
 

@@ -5,7 +5,7 @@ description: |-
   Every local group, as Control Panel > User & Group > Group lists them, sorted by name. DSM's list gives no GID; synology_core_group reads one group with its GID and members.
 ---
 
-# Core: Groups (Data Source)
+# synology_core_groups (Data Source)
 
 Every local group, as Control Panel > User & Group > Group lists them, sorted by name. DSM's list gives no GID; `synology_core_group` reads one group with its GID and members.
 

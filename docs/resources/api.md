@@ -4,39 +4,9 @@ subcategory: ""
 description: |-
   Generic API resource for making direct calls to any Synology DSM API.
   Use this resource for API endpoints that don't have dedicated resources. Supports both apply-time and destroy-time operations.
-  Example Usage
-  
-  # Get system information
-  resource "synology_api" "system_info" {
-    api     = "SYNO.Core.System"
-    method  = "info"
-    version = 1
-    
-    parameters = {
-      query = "all"
-    }
-  }
-  
-  output "system_info" {
-    value = synology_api.system_info.result
-  }
-  
-  # Run cleanup on destroy
-  resource "synology_api" "cleanup" {
-    api     = "SYNO.Custom.Cleanup"
-    method  = "run"
-    version = 1
-    when    = "destroy"
-    
-    parameters = {
-      path = "/volume1/temp"
-    }
-  }
-  
-  See examples/resources/synology_api https://github.com/synology-community/terraform-provider-synology/tree/main/examples/resources/synology_api for more examples.
 ---
 
-# Api: (Resource)
+# synology_api (Resource)
 
 Generic API resource for making direct calls to any Synology DSM API.
 
@@ -44,13 +14,14 @@ Use this resource for API endpoints that don't have dedicated resources. Support
 
 ## Example Usage
 
-```hcl
-# Get system information
+```terraform
+# Calls a method once, when the resource is created. To read something on every
+# plan, use the synology_api data source instead.
 resource "synology_api" "system_info" {
   api     = "SYNO.Core.System"
   method  = "info"
   version = 1
-  
+
   parameters = {
     query = "all"
   }
@@ -58,37 +29,6 @@ resource "synology_api" "system_info" {
 
 output "system_info" {
   value = synology_api.system_info.result
-}
-
-# Run cleanup on destroy
-resource "synology_api" "cleanup" {
-  api     = "SYNO.Custom.Cleanup"
-  method  = "run"
-  version = 1
-  when    = "destroy"
-  
-  parameters = {
-    path = "/volume1/temp"
-  }
-}
-```
-
-See [examples/resources/synology_api](https://github.com/synology-community/terraform-provider-synology/tree/main/examples/resources/synology_api) for more examples.
-
-## Example Usage
-
-```terraform
-resource "synology_api" "foo" {
-  api     = "SYNO.Core.System"
-  method  = "info"
-  version = 1
-  parameters = {
-    "query" = "all"
-  }
-}
-
-output "result" {
-  value = synology_api.foo.result
 }
 ```
 

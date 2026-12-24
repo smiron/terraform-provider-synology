@@ -5,7 +5,7 @@ description: |-
   One internal volume, as Storage Manager shows it. Reading a volume DSM does not have is an error. DSM answers once it has looked at every drive, which can take minutes after a start.
 ---
 
-# Core: Storage Volume (Data Source)
+# synology_core_storage_volume (Data Source)
 
 One internal volume, as Storage Manager shows it. Reading a volume DSM does not have is an error. DSM answers once it has looked at every drive, which can take minutes after a start.
 

@@ -7,7 +7,7 @@ description: |-
   DSM API: SYNO.Core.SupportForm.Service, version 1, methods get and set. For a setting this resource does not have, use synology_api_settings with that API.
 ---
 
-# Settings: Remote Support (Resource)
+# synology_settings_remote_support (Resource)
 
 The settings of Support Center > Support Services. **Turning `enabled` on opens this NAS to Synology's support staff:** they can then reach DSM remotely, from outside your network. The provider writes it only when configuration sets `enabled`; left out, it is only read. Set `enabled = false` for a hardened NAS, and turn it on only for the time of a support case. The diagnostic switches of the same page are not managed.
 

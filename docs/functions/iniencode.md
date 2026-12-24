@@ -3,12 +3,14 @@
 page_title: "iniencode function - synology"
 subcategory: ""
 description: |-
-  Encode an object to INI format
+  Encodes an object to INI format
 ---
 
 # function: iniencode
 
-Encode an object to INI format
+Encodes an object to INI format.
+
+**This function does not work yet:** every call fails with `unsupported type`. Use `templatefile` or a heredoc instead.
 
 
 

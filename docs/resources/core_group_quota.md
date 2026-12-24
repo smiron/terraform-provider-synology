@@ -6,7 +6,7 @@ description: |-
   Creating refuses a quota DSM already has: import it instead. Destroying removes the quota (DSM's 0, no limit). DSM applies a group's quota to each of its members, not to the group as a whole. The administrators group is refused, as DSM's dialog offers no quota for it.
 ---
 
-# Core: Group Quota (Resource)
+# synology_core_group_quota (Resource)
 
 The quota of one local group on one shared folder (Control Panel > Group > Edit > Quota), on a volume with shared-folder quotas, such as a Btrfs volume.
 

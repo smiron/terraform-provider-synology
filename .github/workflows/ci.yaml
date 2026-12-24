@@ -9,6 +9,10 @@ on:
       - "**.go"
       - "go.mod"
       - "go.sum"
+      # docs/ is generated from these: the generate job finds one that is stale.
+      - "docs/**"
+      - "examples/**"
+      - "templates/**"
       - ".github/workflows/ci.yaml"
   push:
     branches:
@@ -17,6 +21,10 @@ on:
       - "**.go"
       - "go.mod"
       - "go.sum"
+      # docs/ is generated from these: the generate job finds one that is stale.
+      - "docs/**"
+      - "examples/**"
+      - "templates/**"
       - ".github/workflows/ci.yaml"
 
 # Testing only needs permissions to read the repository contents.

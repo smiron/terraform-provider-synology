@@ -6,7 +6,7 @@ description: |-
   A rule never takes a port DSM itself serves on, nor the address the provider connects to: either would put the rule in DSM's place. Use synology_core_certificate_binding with subscriber ReverseProxy to choose the certificate of an https rule.
 ---
 
-# Core: Reverse Proxy (Resource)
+# synology_core_reverse_proxy (Resource)
 
 A reverse proxy rule (Control Panel > Login Portal > Advanced > Reverse Proxy).
 

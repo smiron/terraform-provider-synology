@@ -7,7 +7,7 @@ description: |-
   DSM API: SYNO.Core.Package.Setting, version 1, methods get and set. For a setting this resource does not have, use synology_api_settings with that API.
 ---
 
-# Settings: Package Center (Resource)
+# synology_settings_package_center (Resource)
 
 The settings of Package Center > Settings.
 

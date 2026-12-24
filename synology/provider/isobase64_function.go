@@ -29,7 +29,7 @@ func (r *ISOBase64Function) Definition(
 ) {
 	resp.Definition = function.Definition{
 		Summary:             "Creates an ISO file from user data.",
-		MarkdownDescription: "This function creates an ISO file from user data.",
+		MarkdownDescription: "Builds an ISO image from the given files and returns it base64-encoded, for example for `content_base64` of `local_file`.",
 		Parameters: []function.Parameter{
 			function.StringParameter{
 				Name:                "name",

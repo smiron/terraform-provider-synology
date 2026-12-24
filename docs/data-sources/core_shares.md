@@ -5,7 +5,7 @@ description: |-
   Every shared folder, as Control Panel > Shared Folder lists them, sorted by name.
 ---
 
-# Core: Shares (Data Source)
+# synology_core_shares (Data Source)
 
 Every shared folder, as Control Panel > Shared Folder lists them, sorted by name.
 

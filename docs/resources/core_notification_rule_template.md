@@ -6,7 +6,7 @@ description: |-
   Every write names every event DSM knows, each on or off: DSM changes only the events a write names, and stores nothing for an event it does not know, so an unknown event is refused.DSM's own templates, All, Warning and Critical (ids 1 to 3), are not managed here.Creating refuses a name DSM already lists: import it instead, by its id.Destroying deletes the template.
 ---
 
-# Core: Notification Rule Template (Resource)
+# synology_core_notification_rule_template (Resource)
 
 A notification rule template (Control Panel > Notification > Rules): the events a webhook, or another way of notifying, sends.
 

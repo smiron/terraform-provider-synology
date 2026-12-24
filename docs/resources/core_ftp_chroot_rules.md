@@ -7,7 +7,7 @@ description: |-
   Destroying the resource only removes it from Terraform: DSM keeps what it has then.
 ---
 
-# Core: Ftp Chroot Rules (Resource)
+# synology_core_ftp_chroot_rules (Resource)
 
 The complete, ordered list of FTP chroot rules (Control Panel > File Services > FTP > General > Advanced Settings > Select User): each confines a local user or group to their home folder or to one shared folder when they sign in over FTP. DSM applies the rules only while FTP's chroot setting is on.
 
