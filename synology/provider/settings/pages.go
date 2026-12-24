@@ -1,9 +1,15 @@
 package settings
 
 import (
+	"errors"
+	"fmt"
 	"regexp"
+	"strings"
 
+	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
 // The pages, grouped by where they are in DSM. Each attribute's text is
@@ -899,8 +905,36 @@ var pages = []page{
 	{
 		name:  "snmp",
 		where: "Control Panel > Terminal & SNMP > SNMP",
-		about: "The community and the SNMPv3 passwords are not managed: they are credentials.",
-		api:   "SYNO.Core.SNMP", version: 1,
+		secrets: []secret{
+			{
+				name:  "community",
+				about: "The community of SNMPv1 and SNMPv2c.",
+				key:   "rocommunity",
+				validators: []validator.String{
+					stringvalidator.LengthBetween(1, 64), snmpCharacters,
+				},
+				needs: []need{{"enabled", "enable_snmp"}, {"v1_v2c", "enable_snmp_v1v2"}},
+			},
+			{
+				name:       "v3_auth_password",
+				about:      "The SNMPv3 user's authentication password, 8 to 127 characters.",
+				key:        "password",
+				validators: snmpPassword,
+				needs:      []need{{"enabled", "enable_snmp"}, {"v3", "enable_snmp_v3"}},
+			},
+			{
+				name:       "v3_privacy_password",
+				about:      "The SNMPv3 privacy password, 8 to 127 characters.",
+				key:        "privacy_key",
+				validators: snmpPassword,
+				needs: []need{
+					{"enabled", "enable_snmp"},
+					{"v3", "enable_snmp_v3"},
+					{"v3_privacy_enabled", "enable_privacy"},
+				},
+			},
+		},
+		api: "SYNO.Core.SNMP", version: 1,
 		// DSM checks the switches together (error 2202).
 		carry: []string{"enable_snmp", "enable_snmp_v1v2", "enable_snmp_v3"},
 		fields: []field{
@@ -1198,6 +1232,12 @@ var pages = []page{
 		// keys, with the Task Scheduler task DSM keeps for it, together.
 		wrap:  "Input",
 		carry: []string{"enableSchedule", "weekday", "hour", "minute", "scheduleTaskId"},
+		// Writing the checklist resets a custom one's real-time checks, even
+		// when it stays the same.
+		onlyChanged: []string{"checklist"},
+		also: &alsoWrite{
+			field: "checklist", api: "SYNO.SecurityAdvisor.Conf", version: 1, param: "group",
+		},
 		fields: []field{
 			{"scheduled", "Run the scan on a schedule.", flagOf("enableSchedule")},
 			{
@@ -1217,8 +1257,29 @@ var pages = []page{
 			},
 			{
 				"checklist",
-				"The checklist the scan uses, by DSM's name for it, such as `home`.",
-				textOf("defaultGroup"),
+				"The checklist the scan uses: `home`, `company` or `custom`. Changing it may reset which " +
+					"real-time checks a custom checklist has on. DSM's page chooses the items of `custom`.",
+				renamedCodec{stringCodec{at: at("defaultGroup")}, "argGroup"},
+			},
+		},
+	},
+	{
+		name:    "security_advisor_reports",
+		where:   "Security Advisor > Advanced > Report Settings",
+		about:   "The reports Security Advisor makes of its scans. The scan's schedule is `synology_settings_security_advisor`.",
+		api:     "SYNO.SecurityAdvisor.Conf",
+		version: 1,
+		// As DSM's page does: only what changed.
+		onlyChanged: []string{"daily_report", "monthly_report", "location"},
+		check:       checkReports,
+		fields: []field{
+			{"daily_report", "Make a daily report.", flagOf("enable_daily_report")},
+			{"monthly_report", "Make a monthly report.", flagOf("enable_monthly_report")},
+			{
+				"location",
+				"The folder the reports are saved in: a shared folder and a path in it, without a slash in " +
+					"front, such as `reports/security`. Empty when none is chosen; a report needs one.",
+				textOf("location"),
 			},
 		},
 	},
@@ -1652,4 +1713,38 @@ func autoBlockExpiry(params, current map[string]any) {
 	if n > 0 {
 		params["expire_day"] = n
 	}
+}
+
+// snmpCharacters are the characters DSM's page takes in SNMP's credentials.
+var snmpCharacters = stringvalidator.RegexMatches(
+	regexp.MustCompile("^[A-Za-z0-9~`!@#$%^&*()_\\-+=|/{\\[}\\];:<>,.?]*$"),
+	"must be letters, digits and signs other than quotes, a backslash or a space",
+)
+
+// snmpPassword are the rules for both SNMPv3 passwords. DSM's page shows
+// "dummypasswd" in place of a stored one, and takes it to mean no change.
+var snmpPassword = []validator.String{
+	stringvalidator.LengthBetween(8, 127), snmpCharacters, stringvalidator.NoneOf("dummypasswd"),
+}
+
+// checkReports refuses a report without a folder, and a folder with a slash in
+// front, which DSM's page never sends.
+func checkReports(config values) (string, error) {
+	location, ok := config["location"].(types.String)
+	if !ok || location.IsNull() || location.IsUnknown() {
+		return "", nil
+	}
+	if strings.HasPrefix(location.ValueString(), "/") {
+		return "location", errors.New(
+			"location starts with a slash: write the shared folder first, such as reports/security")
+	}
+	if location.ValueString() != "" {
+		return "", nil
+	}
+	for _, name := range []string{"daily_report", "monthly_report"} {
+		if on, ok := config[name].(types.Bool); ok && on.ValueBool() {
+			return "location", fmt.Errorf("%s is on, so location cannot be empty", name)
+		}
+	}
+	return "", nil
 }

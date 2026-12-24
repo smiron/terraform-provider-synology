@@ -25,7 +25,7 @@ DSM API: `SYNO.Core.SecurityScan.Conf`, version 1, methods `get` and `set`. For 
 
 ### Optional
 
-- `checklist` (String) The checklist the scan uses, by DSM's name for it, such as `home`. (DSM: `defaultGroup`)
+- `checklist` (String) The checklist the scan uses: `home`, `company` or `custom`. Changing it may reset which real-time checks a custom checklist has on. DSM's page chooses the items of `custom`. (DSM: `defaultGroup`)
 - `hour` (Number) The hour the scan runs, 0 to 23. (DSM: `hour`)
 - `minute` (Number) The minute the scan runs, 0 to 59. (DSM: `minute`)
 - `scheduled` (Boolean) Run the scan on a schedule. (DSM: `enableSchedule`)
