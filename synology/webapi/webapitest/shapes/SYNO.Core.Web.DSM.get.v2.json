@@ -1,0 +1,110 @@
+{
+  "api": "SYNO.Core.Web.DSM",
+  "method": "get",
+  "version": 2,
+  "dsm": "DSM 7.4.1-90080 Update 2",
+  "shape": {
+    "types": [
+      "object"
+    ],
+    "keys": {
+      "enable_avahi": {
+        "types": [
+          "bool"
+        ]
+      },
+      "enable_custom_domain": {
+        "types": [
+          "bool"
+        ]
+      },
+      "enable_hsts": {
+        "types": [
+          "bool"
+        ]
+      },
+      "enable_https_redirect": {
+        "types": [
+          "bool"
+        ]
+      },
+      "enable_max_connections": {
+        "types": [
+          "bool"
+        ]
+      },
+      "enable_reuseport": {
+        "types": [
+          "bool"
+        ]
+      },
+      "enable_server_header": {
+        "types": [
+          "bool"
+        ]
+      },
+      "enable_spdy": {
+        "types": [
+          "bool"
+        ]
+      },
+      "enable_ssdp": {
+        "types": [
+          "bool"
+        ]
+      },
+      "fqdn": {
+        "types": [
+          "null"
+        ]
+      },
+      "http_port": {
+        "types": [
+          "number"
+        ]
+      },
+      "https_port": {
+        "types": [
+          "number"
+        ]
+      },
+      "main_app": {
+        "types": [
+          "string"
+        ]
+      },
+      "max_connections": {
+        "types": [
+          "number"
+        ]
+      },
+      "max_connections_limit": {
+        "types": [
+          "object"
+        ],
+        "keys": {
+          "lower": {
+            "types": [
+              "number"
+            ]
+          },
+          "upper": {
+            "types": [
+              "number"
+            ]
+          }
+        }
+      },
+      "server_header": {
+        "types": [
+          "string"
+        ]
+      },
+      "support_reuseport": {
+        "types": [
+          "bool"
+        ]
+      }
+    }
+  }
+}
