@@ -19,7 +19,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 pkg=./synology/provider/
 
 case "${1:-}" in
-  -h | --help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  -h | --help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
   --list) grep -oE '^func TestAccLive_\w+' synology/provider/live_acc_test.go | sed 's/^func TestAccLive_//'; exit 0 ;;
 esac
 filter="${1:-}"
@@ -57,18 +57,20 @@ export TF_ACC=1
 
 run() { go test "$pkg" -run "$1" -count=1 -v -timeout 20m; }
 
-echo "== Is $SYNOLOGY_HOST a Virtual DSM?"
+echo "This runs by itself: there is nothing to answer or type. Ctrl+C stops it."
+echo
+echo "== Step 1 of 3: confirming that $SYNOLOGY_HOST is a Virtual DSM"
 run '^TestAccCheckVirtualDSM$' || die "not confirmed: nothing was changed"
 
 echo
-echo "== Checks"
+echo "== Step 2 of 3: running the checks (all of them take about 4 minutes)"
 matching="$(go test "$pkg" -list '^TestAccLive_' | grep -E "^TestAccLive_.*(${filter})" || true)"
 [[ -n "$matching" ]] || die "no check matches '$filter': see --list"
 status=0
 run "^($(paste -sd'|' - <<<"$matching"))\$" || status=1
 
 echo
-echo "== Is anything left behind?"
+echo "== Step 3 of 3: looking for leftover test objects"
 run '^TestAccCheckLeftovers$' || status=1
 
 echo
