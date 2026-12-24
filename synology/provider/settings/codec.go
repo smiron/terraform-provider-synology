@@ -321,6 +321,25 @@ func (c stringCodec) sample(dsm map[string]any) {
 	c.at.sample(dsm, "sample")
 }
 
+// renamedCodec is text that DSM reports under one key and takes under another.
+type renamedCodec struct {
+	stringCodec
+	// written is the key a write uses.
+	written string
+}
+
+func (c renamedCodec) encode(v attr.Value, params, _ map[string]any) error {
+	s, ok := v.(types.String)
+	if !ok {
+		return fmt.Errorf("%s: %T is not text", c.written, v)
+	}
+	params[c.written] = s.ValueString()
+	return nil
+}
+
+// sampleWritten adds what a write of sample's value sends.
+func (c renamedCodec) sampleWritten(dsm map[string]any) { dsm[c.written] = "sample" }
+
 // --- enum -------------------------------------------------------------------
 
 // choice is one value of an enum: its name in Terraform and its code in DSM.

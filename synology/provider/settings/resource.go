@@ -3,6 +3,7 @@ package settings
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -36,6 +37,9 @@ import (
 func init() {
 	for _, p := range pages {
 		writeguard.RegisterSettings(p.api)
+		if p.also != nil {
+			writeguard.RegisterSettings(p.also.api)
+		}
 	}
 }
 
@@ -70,6 +74,24 @@ type page struct {
 	// write that moves one to the port the provider connects to DSM on is
 	// refused.
 	ports []string
+	// secrets are the page's credentials.
+	secrets []secret
+	// onlyChanged names fields a write holds only when they change, since
+	// writing one has effects even with the value DSM has.
+	onlyChanged []string
+	// check, if set, refuses a configuration that DSM's page would not
+	// take, naming the attribute at fault. Values may be null or unknown.
+	check func(config values) (string, error)
+	// also, if set, is a second API a change to one field goes to.
+	also *alsoWrite
+}
+
+// alsoWrite sends a field's new value to a second API, under param.
+type alsoWrite struct {
+	field   string
+	api     string
+	version int
+	param   string
 }
 
 // field is one attribute of a page.
@@ -238,6 +260,9 @@ func (r *pageResource) Schema(
 			}
 		}
 	}
+	for _, s := range r.page.secrets {
+		s.addAttributes(attrs)
+	}
 	resp.Schema = schema.Schema{MarkdownDescription: r.description(), Attributes: attrs}
 }
 
@@ -354,7 +379,13 @@ func (r *pageResource) decodeAll(dsm map[string]any) (values, error) {
 // apply brings DSM to what config sets, and returns the state to store: the
 // planned value of every attribute config sets, and for the others the value
 // in the plan, or DSM's when the plan has none yet.
-func (r *pageResource) apply(ctx context.Context, plan, config values) (values, diag.Diagnostics) {
+//
+// prior is the state before the change, nil on create: it says which secrets
+// were already sent.
+func (r *pageResource) apply(
+	ctx context.Context,
+	plan, config, prior values,
+) (values, diag.Diagnostics) {
 	var diags diag.Diagnostics
 
 	current, err := r.fetch(ctx)
@@ -377,6 +408,8 @@ func (r *pageResource) apply(ctx context.Context, plan, config values) (values, 
 		}
 		if !have.Equal(want) {
 			differing = append(differing, f.name)
+		} else if slices.Contains(r.page.onlyChanged, f.name) {
+			continue
 		}
 		if err := f.codec.encode(want, params, current); err != nil {
 			diags.AddError("Invalid setting", fmt.Sprintf("%s: %v", f.name, err))
@@ -384,8 +417,17 @@ func (r *pageResource) apply(ctx context.Context, plan, config values) (values, 
 		}
 	}
 
+	secrets := r.secretsToSend(plan, config, prior, current)
+	if err := r.refuseUnused(secrets, params, current); err != nil {
+		diags.AddError("Setting not in use", err.Error())
+		return nil, diags
+	}
+	for k, v := range secrets {
+		params[k] = v
+	}
+
 	after := current
-	if len(differing) > 0 {
+	if len(differing) > 0 || len(secrets) > 0 {
 		for _, k := range r.page.carry {
 			if _, set := params[k]; !set {
 				if have, ok := current[k]; ok {
@@ -418,6 +460,17 @@ func (r *pageResource) apply(ctx context.Context, plan, config values) (values, 
 					version,
 					params,
 				)
+				if also := r.page.also; callErr == nil && also != nil &&
+					slices.Contains(differing, also.field) {
+					value, ok := config[also.field].(types.String)
+					if !ok {
+						return fmt.Errorf("%s: %T is not text", also.field, config[also.field])
+					}
+					_, callErr = webapi.Call(
+						ctx, r.client, also.api, "set", also.version,
+						webapi.Params{also.param: value.ValueString()},
+					)
+				}
 				return callErr
 			})
 		}
@@ -462,6 +515,8 @@ func (r *pageResource) apply(ctx context.Context, plan, config values) (values, 
 			out[f.name] = nullOf(f.codec.kind())
 		}
 	}
+	r.storeSecrets(out, plan)
+	notKept = append(notKept, r.secretsNotKept(secrets, after)...)
 	if len(notKept) > 0 {
 		sort.Strings(notKept)
 		diags.AddWarning(
@@ -527,7 +582,7 @@ func (r *pageResource) Create(
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	out, diags := r.apply(ctx, plan, config)
+	out, diags := r.apply(ctx, plan, config, nil)
 	resp.Diagnostics.Append(diags...)
 	if resp.Diagnostics.HasError() {
 		return
@@ -545,12 +600,14 @@ func (r *pageResource) Update(
 ) {
 	plan, diags := getValues(ctx, req.Plan.Get)
 	resp.Diagnostics.Append(diags...)
+	prior, diags := getValues(ctx, req.State.Get)
+	resp.Diagnostics.Append(diags...)
 	config, diags := getValues(ctx, req.Config.Get)
 	resp.Diagnostics.Append(diags...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	out, diags := r.apply(ctx, plan, config)
+	out, diags := r.apply(ctx, plan, config, prior)
 	resp.Diagnostics.Append(diags...)
 	if resp.Diagnostics.HasError() {
 		return
@@ -587,6 +644,12 @@ func (r *pageResource) Read(
 		resp.Diagnostics.AddError("Failed to read settings", err.Error())
 		return
 	}
+	prior, diags := getValues(ctx, req.State.Get)
+	resp.Diagnostics.Append(diags...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	r.storeSecrets(out, prior)
 	obj, diags := state(req.State.Schema.Type(), out)
 	resp.Diagnostics.Append(diags...)
 	resp.Diagnostics.Append(resp.State.Set(ctx, obj)...)

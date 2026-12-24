@@ -7,13 +7,16 @@ import (
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64default"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/listplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
-	"github.com/hashicorp/terraform-plugin-framework/resource/schema/setplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
@@ -28,7 +31,12 @@ import (
 )
 
 // Ensure provider defined types fully satisfy framework interfaces.
-var _ resource.Resource = &GuestResource{}
+var (
+	_ resource.Resource                   = &GuestResource{}
+	_ resource.ResourceWithImportState    = &GuestResource{}
+	_ resource.ResourceWithModifyPlan     = &GuestResource{}
+	_ resource.ResourceWithValidateConfig = &GuestResource{}
+)
 
 func NewGuestResource() resource.Resource {
 	return &GuestResource{}
@@ -36,6 +44,8 @@ func NewGuestResource() resource.Resource {
 
 type GuestResource struct {
 	client virtualization.Api
+	// dsm reaches the methods and fields the client has no function for.
+	dsm client.Api
 }
 
 type GuestIsoModel struct {
@@ -45,19 +55,22 @@ type GuestIsoModel struct {
 
 // GuestResourceModel describes the resource data model.
 type GuestResourceModel struct {
-	ID   types.String `tfsdk:"id"`
-	Name types.String `tfsdk:"name"`
-	// Description types.String `tfsdk:"description"`
-	// Status      types.String `tfsdk:"status"`
-	StorageID   types.String `tfsdk:"storage_id"`
-	StorageName types.String `tfsdk:"storage_name"`
-	// AutoRun     types.Int64  `tfsdk:"autorun"`
-	VcpuNum   types.Int64 `tfsdk:"vcpu_num"`
-	VramSize  types.Int64 `tfsdk:"vram_size"`
-	Disks     types.Set   `tfsdk:"disk"`
-	Networks  types.Set   `tfsdk:"network"`
-	IsoImages types.Set   `tfsdk:"iso"`
-	Run       types.Bool  `tfsdk:"run"`
+	ID                 types.String `tfsdk:"id"`
+	Name               types.String `tfsdk:"name"`
+	Type               types.String `tfsdk:"type"`
+	Description        types.String `tfsdk:"description"`
+	StorageID          types.String `tfsdk:"storage_id"`
+	StorageName        types.String `tfsdk:"storage_name"`
+	AutoRun            types.String `tfsdk:"autorun"`
+	SerialConsole      types.Bool   `tfsdk:"serial_console"`
+	VcpuNum            types.Int64  `tfsdk:"vcpu_num"`
+	VramSize           types.Int64  `tfsdk:"vram_size"`
+	Disks              types.Set    `tfsdk:"disk"`
+	SystemDiskSizes    types.List   `tfsdk:"system_disk_sizes"`
+	Networks           types.Set    `tfsdk:"network"`
+	IsoImages          types.Set    `tfsdk:"iso"`
+	Run                types.Bool   `tfsdk:"run"`
+	DeletionProtection types.Bool   `tfsdk:"deletion_protection"`
 }
 
 // Schema implements resource.Resource.
@@ -70,6 +83,12 @@ func (f *GuestResource) Schema(
 		MarkdownDescription: `Manages virtual machines on Synology Virtual Machine Manager.
 
 Create and configure virtual machines with custom CPU, memory, disk, and network settings. Supports ISO mounting for installation and cloud-init.
+
+**A guest is never replaced, and never powered off to change it.** The name, description and autostart change in place. The CPUs, the memory and the serial console can only change while the guest is off: the plan warns, and the apply fails without changing anything, while it runs. Shut the guest down and apply again; with ` + "`run = true`" + ` it is then started. A change to the disks, the networks, the storage or the type is an error: make it in Virtual Machine Manager, then update the configuration.
+
+**Destroying a guest deletes its disks**, and powers it off first. It is refused while ` + "`deletion_protection`" + ` is ` + "`true`" + `, the default.
+
+A Virtual DSM (` + "`type = \"vdsm\"`" + `) cannot be created here. Create it in Virtual Machine Manager and import it.
 
 ## Example Usage
 
@@ -110,8 +129,63 @@ See [examples/resources/synology_virtualization_guest](https://github.com/synolo
 				},
 			},
 			"name": schema.StringAttribute{
-				MarkdownDescription: "Name of the guest to upload to the Synology DSM.",
+				MarkdownDescription: "The guest's name. Changing it renames the guest.",
 				Required:            true,
+			},
+			"type": schema.StringAttribute{
+				MarkdownDescription: "The kind of guest: `general` (the default) or `vdsm`, a Virtual DSM. " +
+					"It cannot be changed, and a `vdsm` guest can only be imported.",
+				Optional: true,
+				Computed: true,
+				Default:  stringdefault.StaticString(guestTypeGeneral),
+				Validators: []validator.String{
+					stringvalidator.OneOf(guestTypeGeneral, guestTypeVDSM),
+				},
+			},
+			"description": schema.StringAttribute{
+				MarkdownDescription: "The guest's description. Left out, it is not managed.",
+				Optional:            true,
+				Computed:            true,
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
+			},
+			"autorun": schema.StringAttribute{
+				MarkdownDescription: "Whether the guest starts when its host does: `off`, `on`, or " +
+					"`last_state` to start it if it was running. Left out, it is not managed.",
+				Optional: true,
+				Computed: true,
+				Validators: []validator.String{
+					stringvalidator.OneOf(autorunNames...),
+				},
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
+			},
+			"serial_console": schema.BoolAttribute{
+				MarkdownDescription: "Whether the guest has a serial console. It can only change while the " +
+					"guest is off. Left out, it is not managed.",
+				Optional: true,
+				Computed: true,
+				PlanModifiers: []planmodifier.Bool{
+					boolplanmodifier.UseStateForUnknown(),
+				},
+			},
+			"system_disk_sizes": schema.ListAttribute{
+				MarkdownDescription: "The sizes in MB of the disks Virtual Machine Manager adds to a Virtual DSM " +
+					"for its system. They are not part of `disk`. Empty for a general guest.",
+				ElementType: types.Int64Type,
+				Computed:    true,
+				PlanModifiers: []planmodifier.List{
+					listplanmodifier.UseStateForUnknown(),
+				},
+			},
+			"deletion_protection": schema.BoolAttribute{
+				MarkdownDescription: "Refuse to destroy the guest. Defaults to `true`. Destroying a guest deletes " +
+					"its disks, so this must be set to `false`, and applied, before a destroy is allowed.",
+				Optional: true,
+				Computed: true,
+				Default:  booldefault.StaticBool(true),
 			},
 			"storage_id": schema.StringAttribute{
 				MarkdownDescription: "ID of the storage device.",
@@ -128,7 +202,7 @@ See [examples/resources/synology_virtualization_guest](https://github.com/synolo
 				Default:             stringdefault.StaticString("default"),
 			},
 			"vcpu_num": schema.Int64Attribute{
-				MarkdownDescription: "Number of virtual CPUs. Set via the API `set` method after creation.",
+				MarkdownDescription: "Number of virtual CPUs. It can only change while the guest is off.",
 				Optional:            true,
 				Default:             int64default.StaticInt64(1),
 				Computed:            true,
@@ -137,7 +211,7 @@ See [examples/resources/synology_virtualization_guest](https://github.com/synolo
 				},
 			},
 			"vram_size": schema.Int64Attribute{
-				MarkdownDescription: "Size of virtual RAM in MB.",
+				MarkdownDescription: "Size of virtual RAM in MB. It can only change while the guest is off.",
 				Optional:            true,
 				Default:             int64default.StaticInt64(1024),
 				Computed:            true,
@@ -146,13 +220,15 @@ See [examples/resources/synology_virtualization_guest](https://github.com/synolo
 				},
 			},
 			"run": schema.BoolAttribute{
-				MarkdownDescription: "Run the guest.",
-				Optional:            true,
+				MarkdownDescription: "`true` starts the guest when it is off, and a guest found off shows as a " +
+					"change. `false`, or left out, never stops a running guest.",
+				Optional: true,
 			},
 		},
 		Blocks: map[string]schema.Block{
 			"disk": schema.SetNestedBlock{
-				MarkdownDescription: "Disks of the guest.",
+				MarkdownDescription: "The guest's disks, without the system disks of a Virtual DSM. " +
+					"They cannot be changed here after the guest is created.",
 				NestedObject: schema.NestedBlockObject{
 					Attributes: map[string]schema.Attribute{
 						"size": schema.Int64Attribute{
@@ -174,12 +250,10 @@ See [examples/resources/synology_virtualization_guest](https://github.com/synolo
 						},
 					},
 				},
-				PlanModifiers: []planmodifier.Set{
-					setplanmodifier.RequiresReplace(),
-				},
 			},
 			"network": schema.SetNestedBlock{
-				MarkdownDescription: "Networks of the guest.",
+				MarkdownDescription: "The guest's network interfaces. " +
+					"They cannot be changed here after the guest is created.",
 				NestedObject: schema.NestedBlockObject{
 					Attributes: map[string]schema.Attribute{
 						"id": schema.StringAttribute{
@@ -231,6 +305,12 @@ func (f *GuestResource) Create(
 		return
 	}
 
+	// The plan refuses this too, unless the type was not known yet.
+	if data.Type.ValueString() == guestTypeVDSM {
+		addCreateVDSMError(&resp.Diagnostics, data.Name.ValueString())
+		return
+	}
+
 	c, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 
@@ -250,7 +330,9 @@ func (f *GuestResource) Create(
 		}
 		storageID = resolvedID
 		data.StorageID = types.StringValue(resolvedID)
-		data.StorageName = types.StringValue(resolvedName)
+		if data.StorageName.IsUnknown() || data.StorageName.IsNull() {
+			data.StorageName = types.StringValue(resolvedName)
+		}
 	}
 
 	// Step 2: Build vdisks array from config.
@@ -345,27 +427,25 @@ func (f *GuestResource) Create(
 
 	res, err := f.client.GuestCreate(c, createReq)
 	if err != nil {
-		// Error 403 = "Name conflict" — the guest already exists.
+		// Error 403 is a name conflict. Taking the existing guest over here
+		// would change one that nobody asked Terraform to manage.
 		if strings.Contains(err.Error(), "403") || strings.Contains(err.Error(), "Name conflict") {
-			res, err = f.client.GuestGet(c, virtualization.Guest{Name: data.Name.ValueString()})
-			if err != nil {
-				resp.Diagnostics.AddError(
-					"Failed to get existing guest",
-					fmt.Sprintf(
-						"Guest with name %q may already exist but could not be retrieved: %s",
-						data.Name.ValueString(),
-						err,
-					),
-				)
-				return
-			}
-		} else {
-			resp.Diagnostics.AddError(
-				"Failed to create guest",
-				fmt.Sprintf("Unable to create guest %q: %s", data.Name.ValueString(), err),
+			resp.Diagnostics.AddAttributeError(
+				path.Root("name"),
+				"Guest already exists",
+				fmt.Sprintf(
+					"A guest named %q already exists. To manage it, import it by that name. (%s)",
+					data.Name.ValueString(),
+					err,
+				),
 			)
 			return
 		}
+		resp.Diagnostics.AddError(
+			"Failed to create guest",
+			fmt.Sprintf("Unable to create guest %q: %s", data.Name.ValueString(), err),
+		)
+		return
 	}
 
 	if res.ID == "" {
@@ -374,55 +454,56 @@ func (f *GuestResource) Create(
 	}
 	data.ID = types.StringValue(res.ID)
 
-	// Step 5: Set vcpu_num and vram_size via the documented "set" method.
-	// These are not create parameters per the API guide.
-	vcpuNum := data.VcpuNum.ValueInt64()
-	vramSize := data.VramSize.ValueInt64()
-	if vcpuNum > 0 || vramSize > 0 {
-		setReq := virtualization.GuestUpdate{
-			ID: res.ID,
-		}
-		if vcpuNum > 0 {
-			setReq.VcpuNum = vcpuNum
-		}
-		if vramSize > 0 {
-			setReq.VramSize = vramSize
-		}
-		if err := f.client.GuestUpdate(c, setReq); err != nil {
-			resp.Diagnostics.AddError(
-				"Failed to configure guest CPU/RAM",
-				fmt.Sprintf("Guest was created but CPU/RAM configuration failed: %s", err),
-			)
-			return
-		}
+	// The guest exists from here on: record it, so that a failure below
+	// leaves it in state instead of orphaned.
+	recorded := data
+	recorded.clearUnknowns()
+	resp.Diagnostics.Append(resp.State.Set(ctx, &recorded)...)
+	if resp.Diagnostics.HasError() {
+		return
 	}
 
-	// Step 6: Mount ISO images if configured (via the internal set API).
-	isoImages := f.buildIsoImages(ctx, data)
-	if len(isoImages) == 2 {
-		err = f.client.GuestUpdate(c, virtualization.GuestUpdate{
-			ID:        data.ID.ValueString(),
-			IsoImages: isoImages,
-		})
-		if err != nil {
-			resp.Diagnostics.AddError(
-				"Failed to mount ISO images",
-				fmt.Sprintf("Guest was created but ISO mounting failed: %s", err),
-			)
-			return
-		}
+	// Step 5: Set what the create method does not take.
+	changes := guestChanges{
+		public: webapi.Params{
+			"vcpu_num":  data.VcpuNum.ValueInt64(),
+			"vram_size": data.VramSize.ValueInt64(),
+		},
+		internal: webapi.Params{},
+	}
+	if known(data.Description) {
+		changes.public["description"] = data.Description.ValueString()
+	}
+	if known(data.AutoRun) {
+		changes.public["autorun"] = autorunCode(data.AutoRun.ValueString())
+	}
+	if known(data.SerialConsole) {
+		changes.internal["serial_console"] = data.SerialConsole.ValueBool()
+	}
+	if isoImages := f.buildIsoImages(ctx, data); isoImages != nil {
+		changes.internal["iso_images"] = isoImages
+	}
+	if err := f.write(c, res.ID, changes); err != nil {
+		resp.Diagnostics.AddError(
+			"Failed to configure guest",
+			fmt.Sprintf("Guest was created but its settings could not be applied: %s", err),
+		)
+		return
 	}
 
-	// Step 7: Power on if requested.
+	// Step 6: Power on if requested.
 	if data.Run.ValueBool() {
-		if err := f.client.GuestPowerOn(
-			c,
-			virtualization.Guest{ID: data.ID.ValueString()},
-		); err != nil {
-			tflog.Warn(ctx, fmt.Sprintf("Guest created but failed to power on: %s", err))
+		if err := f.power(c, res.ID, "poweron"); err != nil {
+			resp.Diagnostics.AddWarning("Guest created but not started", err.Error())
 		}
 	}
 
+	live, err := f.readGuest(c, webapi.Params{"guest_id": res.ID})
+	if err != nil {
+		resp.Diagnostics.AddError("Failed to read the new guest", err.Error())
+		return
+	}
+	data.settle(live, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 	tflog.Trace(ctx, "Guest created")
 }
@@ -526,24 +607,57 @@ func (f *GuestResource) Delete(
 ) {
 	var data GuestResourceModel
 
-	// Read Terraform configuration data into the model
 	resp.Diagnostics.Append(req.State.Get(ctx, &data)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
 
-	_ = f.client.GuestPowerOff(ctx, virtualization.Guest{
-		Name: data.Name.ValueString(),
+	// Null, in a state from before the argument existed, is its default.
+	if data.DeletionProtection.IsNull() || data.DeletionProtection.ValueBool() {
+		resp.Diagnostics.AddError(
+			"Guest is protected from deletion",
+			fmt.Sprintf(
+				"Destroying %q would power the guest off and delete its disks. If that is intended, set "+
+					"deletion_protection = false, apply, and destroy again. To stop managing it and keep "+
+					"it, remove it from state instead (terraform state rm, or a removed block).",
+				data.Name.ValueString(),
+			),
+		)
+		return
+	}
+
+	id := data.ID.ValueString()
+	live, err := f.readGuest(ctx, webapi.Params{"guest_id": id})
+	if err != nil {
+		if gone, listErr := f.gone(ctx, id); listErr == nil && gone {
+			return
+		}
+		resp.Diagnostics.AddError("Failed to read guest", err.Error())
+		return
+	}
+
+	if !live.off() {
+		if err := f.power(ctx, id, "poweroff"); err != nil {
+			resp.Diagnostics.AddError("Failed to power off guest", err.Error())
+			return
+		}
+		if err := f.waitOff(ctx, id); err != nil {
+			resp.Diagnostics.AddError("Failed to power off guest", err.Error())
+			return
+		}
+	}
+
+	err = webapi.Write(func() error {
+		_, callErr := webapi.Call(
+			ctx, f.dsm, guestAPI, "delete", 1, webapi.Params{"guest_id": id},
+		)
+		return callErr
 	})
-
-	time.Sleep(5 * time.Second)
-
-	// Start Delete the guest
-	if err := f.client.GuestDelete(ctx, virtualization.Guest{
-		Name: data.Name.ValueString(),
-	}); err != nil {
+	if err != nil {
 		resp.Diagnostics.AddError(
 			"Failed to delete guest",
 			fmt.Sprintf("Unable to delete guest, got error: %s", err),
 		)
-		return
 	}
 }
 
@@ -553,38 +667,87 @@ func (f *GuestResource) Read(
 	req resource.ReadRequest,
 	resp *resource.ReadResponse,
 ) {
-	ctx = webapi.Repeatable(ctx)
 	var data GuestResourceModel
 
-	// Read Terraform configuration data into the model
 	resp.Diagnostics.Append(req.State.Get(ctx, &data)...)
-
-	guest, err := f.client.GuestGet(ctx, virtualization.Guest{Name: data.Name.ValueString()})
-	if err != nil {
-		if strings.Contains(err.Error(), "404") {
-			resp.State.RemoveResource(ctx)
-			return
-		} else {
-			resp.Diagnostics.AddError(
-				"Failed to list guests",
-				fmt.Sprintf("Unable to list guests, got error: %s", err),
-			)
-			return
-		}
-	}
-
-	if guest.ID == "" {
-		resp.Diagnostics.AddError("Failed to list guests", "Unable to list guests, got empty ID")
+	if resp.Diagnostics.HasError() {
 		return
 	}
 
-	// data.ID = types.StringValue(guest.ID)
+	id := data.ID.ValueString()
+	live, err := f.readGuest(ctx, webapi.Params{"guest_id": id})
+	if err != nil {
+		// VMM documents no code for a guest that does not exist, so the
+		// list decides whether it is gone or only failed to read.
+		if gone, listErr := f.gone(ctx, id); listErr == nil && gone {
+			resp.State.RemoveResource(ctx)
+			return
+		}
+		resp.Diagnostics.AddError(
+			"Failed to read guest",
+			fmt.Sprintf("Unable to read guest %q: %s", data.Name.ValueString(), err),
+		)
+		return
+	}
 
-	// if guest.ID != "" {
-	// 	data.ID = types.StringValue(guest.ID)
-	// }
-
+	resp.Diagnostics.Append(data.refresh(ctx, live)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+}
+
+// ModifyPlan implements resource.ResourceWithModifyPlan. It refuses what the
+// resource cannot do, before anything is changed.
+func (f *GuestResource) ModifyPlan(
+	ctx context.Context,
+	req resource.ModifyPlanRequest,
+	resp *resource.ModifyPlanResponse,
+) {
+	if req.Plan.Raw.IsNull() {
+		return
+	}
+	var plan GuestResourceModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	if req.State.Raw.IsNull() {
+		if plan.Type.ValueString() == guestTypeVDSM {
+			addCreateVDSMError(&resp.Diagnostics, plan.Name.ValueString())
+		}
+		return
+	}
+
+	var state GuestResourceModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() || f.dsm == nil {
+		return
+	}
+	needsOff := plan.needsOff(state)
+	if len(needsOff) == 0 && !plan.fixedDiffers(state) {
+		return
+	}
+
+	live, err := f.readGuest(ctx, webapi.Params{"guest_id": state.ID.ValueString()})
+	if err != nil {
+		resp.Diagnostics.AddError("Failed to read guest", err.Error())
+		return
+	}
+	resp.Diagnostics.Append(plan.refuseFixed(ctx, state, live)...)
+	if len(needsOff) > 0 && !live.off() {
+		resp.Diagnostics.AddWarning(
+			"Guest must be off for this change",
+			fmt.Sprintf(
+				"%q is %s, and a change to %s needs it off. Applying this plan fails until the guest is "+
+					"shut down; the provider does not power it off.",
+				live.Name,
+				live.Status,
+				strings.Join(needsOff, ", "),
+			),
+		)
+	}
 }
 
 // Update implements resource.Resource.
@@ -593,43 +756,49 @@ func (f *GuestResource) Update(
 	req resource.UpdateRequest,
 	resp *resource.UpdateResponse,
 ) {
-	var data GuestResourceModel
+	var plan, state GuestResourceModel
 
-	resp.Diagnostics.Append(req.Plan.Get(ctx, &data)...)
-
-	var isoImages []string
-
-	if !data.IsoImages.IsNull() && !data.IsoImages.IsUnknown() {
-		isoImages = []string{"unmounted", "unmounted"}
-		var elements []GuestIsoModel
-		diags := data.IsoImages.ElementsAs(ctx, &elements, true)
-
-		if diags.HasError() {
-			resp.Diagnostics.AddError("Failed to read iso_images", "Unable to read iso_images")
-			return
-		}
-
-		if len(elements) > 2 {
-			resp.Diagnostics.AddError("iso length", "iso length must not be greater than 2")
-			return
-		}
-
-		for _, v := range elements {
-			i := 1
-			if !v.Boot.IsNull() && !v.Boot.IsUnknown() && v.Boot.ValueBool() {
-				i = 0
-			}
-
-			isoImages[i] = v.ID.ValueString()
-		}
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() {
+		return
 	}
 
-	err := f.client.GuestUpdate(ctx, virtualization.GuestUpdate{
-		ID:        data.ID.ValueString(),
-		Name:      data.Name.ValueString(),
-		IsoImages: isoImages,
-	})
+	id := state.ID.ValueString()
+	live, err := f.readGuest(ctx, webapi.Params{"guest_id": id})
 	if err != nil {
+		resp.Diagnostics.AddError("Failed to read guest", err.Error())
+		return
+	}
+
+	// Refuse before the first write, so that a refused change leaves the
+	// guest as it was.
+	resp.Diagnostics.Append(plan.refuseFixed(ctx, state, live)...)
+	if needsOff := plan.needsOff(state); len(needsOff) > 0 && !live.off() {
+		resp.Diagnostics.AddError(
+			"Guest must be off for this change",
+			fmt.Sprintf(
+				"%q is %s, and a change to %s needs it off. Nothing was changed. Shut the guest down and "+
+					"apply again; the provider does not power it off.",
+				live.Name,
+				live.Status,
+				strings.Join(needsOff, ", "),
+			),
+		)
+	}
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	changes := plan.changes(state)
+	if !plan.IsoImages.Equal(state.IsoImages) {
+		images := f.buildIsoImages(ctx, plan)
+		if images == nil {
+			images = []string{"unmounted", "unmounted"}
+		}
+		changes.internal["iso_images"] = images
+	}
+	if err := f.write(ctx, id, changes); err != nil {
 		resp.Diagnostics.AddError(
 			"Failed to update guest",
 			fmt.Sprintf("Unable to update guest, got error: %s", err),
@@ -637,8 +806,20 @@ func (f *GuestResource) Update(
 		return
 	}
 
-	// Save data into Terraform state
-	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+	if plan.Run.ValueBool() && live.off() {
+		if err := f.power(ctx, id, "poweron"); err != nil {
+			resp.Diagnostics.AddError("Failed to start guest", err.Error())
+			return
+		}
+	}
+
+	live, err = f.readGuest(ctx, webapi.Params{"guest_id": id})
+	if err != nil {
+		resp.Diagnostics.AddError("Failed to read guest after the update", err.Error())
+		return
+	}
+	plan.settle(live, &resp.Diagnostics)
+	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
 // Metadata implements resource.Resource.
@@ -675,6 +856,7 @@ func (f *GuestResource) Configure(
 	}
 
 	f.client = client.VirtualizationAPI()
+	f.dsm = client
 }
 
 // ValidateConfig validates the guest resource configuration at plan time.
@@ -737,8 +919,10 @@ func (f *GuestResource) ValidateConfig(
 		diags := data.Networks.ElementsAs(ctx, &nics, true)
 		if !diags.HasError() {
 			for i, n := range nics {
-				hasID := !n.ID.IsNull() && !n.ID.IsUnknown() && n.ID.ValueString() != ""
-				hasName := !n.Name.IsNull() && !n.Name.IsUnknown() && n.Name.ValueString() != ""
+				// An unknown value, such as one from each.value, may still
+				// turn out to be set.
+				hasID := n.ID.IsUnknown() || n.ID.ValueString() != ""
+				hasName := n.Name.IsUnknown() || n.Name.ValueString() != ""
 				if !hasID && !hasName {
 					resp.Diagnostics.AddAttributeError(
 						path.Root("network"),
@@ -760,29 +944,27 @@ func (f *GuestResource) ImportState(
 	req resource.ImportStateRequest,
 	resp *resource.ImportStateResponse,
 ) {
-	guestName := req.ID
-
-	guest, err := f.client.GuestGet(ctx, virtualization.Guest{Name: guestName})
+	live, err := f.readGuest(ctx, webapi.Params{"guest_name": req.ID})
 	if err != nil {
 		resp.Diagnostics.AddError(
-			"Failed to list guests",
-			fmt.Sprintf("Unable to list guests, got error: %s", err),
+			"Failed to import guest",
+			fmt.Sprintf("Unable to read a guest named %q: %s", req.ID, err),
 		)
 		return
 	}
 
-	id := guest.ID
-	storageID := guest.StorageID
-	storageName := guest.StorageName
-
-	if id == "" {
-		resp.Diagnostics.AddError("Failed to list guests", "Unable to list guests, got empty ID")
+	data := GuestResourceModel{
+		Disks:              types.SetNull(diskObjectType),
+		Networks:           types.SetNull(networkObjectType),
+		IsoImages:          types.SetNull(isoObjectType),
+		Run:                types.BoolValue(!live.off()),
+		DeletionProtection: types.BoolValue(true),
+	}
+	resp.Diagnostics.Append(data.refresh(ctx, live)...)
+	if resp.Diagnostics.HasError() {
 		return
 	}
-
-	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), guest.ID)...)
-	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("storage_id"), storageID)...)
-	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("storage_name"), storageName)...)
+	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
 
 // ImportID implements resourcewrap.ImportIDer: the resource is imported by
