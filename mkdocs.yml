@@ -1,0 +1,65 @@
+# The documentation site. Its pages are docs/, which `go generate ./...` writes.
+site_name: Synology Provider for Terraform
+site_url: https://smiron.github.io/terraform-provider-synology/
+site_description: Manage a Synology NAS with Terraform
+repo_url: https://github.com/smiron/terraform-provider-synology
+repo_name: smiron/terraform-provider-synology
+docs_dir: docs
+site_dir: site
+
+theme:
+  name: material
+  # No request to Google: the site uses the reader's own fonts.
+  font: false
+  icon:
+    logo: material/nas
+    repo: fontawesome/brands/github
+  favicon: assets/favicon.svg
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: blue grey
+      accent: blue
+      toggle:
+        icon: material/weather-night
+        name: Dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: blue grey
+      accent: light blue
+      toggle:
+        icon: material/weather-sunny
+        name: Light mode
+  features:
+    - navigation.tabs
+    - navigation.indexes
+    - navigation.top
+    - navigation.prune
+    - content.code.copy
+    - search.suggest
+    - search.highlight
+
+extra_css:
+  - assets/site.css
+
+hooks:
+  - website/hooks.py
+
+plugins:
+  - search
+
+markdown_extensions:
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+      toc_depth: 3
+  - pymdownx.highlight
+  - pymdownx.superfences
+
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
