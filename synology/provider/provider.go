@@ -439,6 +439,7 @@ func (p *SynologyProvider) Configure(
 	// The client's default policy sends any request again after a lost
 	// connection, which could carry out a write twice.
 	cli.Client().CheckRetry = webapi.RetryPolicy
+	cli.Client().ErrorHandler = requestFailed
 	transport, ok := cli.Client().HTTPClient.Transport.(*http.Transport)
 	if !ok {
 		resp.Diagnostics.AddError(
@@ -450,11 +451,16 @@ func (p *SynologyProvider) Configure(
 		)
 		return
 	}
-	transport.TLSClientConfig = tlsConfig
+	sites, err := newSiteTransport(host, transport, tlsConfig)
+	if err != nil {
+		resp.Diagnostics.AddError("Invalid provider configuration", err.Error())
+		return
+	}
 	// Acceptance tests keep to the objects they make: see writeguard.
 	if guard := writeguard.FromEnv(); guard != nil {
-		cli.Client().HTTPClient.Transport = guard.Transport(transport)
+		sites = guard.Transport(sites)
 	}
+	cli.Client().HTTPClient.Transport = sites
 
 	// Signing in, and checking that a cached session is still valid, are
 	// safe to repeat.

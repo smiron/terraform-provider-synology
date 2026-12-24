@@ -813,8 +813,23 @@ func refreshedSchedule(current types.String, actual core.TaskSchedule) types.Str
 	return types.StringNull()
 }
 
+// recurring puts a schedule by weekday into the form parseSchedule makes.
+// DSM takes repeat_date 1001 or 1002 for one, but reports it as date_type 0
+// with repeat_date 0, and the days in week_day. A single date has date_type 1.
+func recurring(s core.TaskSchedule) core.TaskSchedule {
+	if s.DateType != 0 || s.RepeatDate != 0 || strings.TrimSpace(s.WeekDay) == "" {
+		return s
+	}
+	s.RepeatDate = dsmRepeatWeekly
+	if sameWeekDays(s.WeekDay, newTaskSchedule().WeekDay) {
+		s.RepeatDate = dsmRepeatDaily
+	}
+	return s
+}
+
 // sameSchedule reports whether two schedules run a task at the same times.
 func sameSchedule(a, b core.TaskSchedule) bool {
+	a, b = recurring(a), recurring(b)
 	if a.RepeatDate != b.RepeatDate || a.Hour != b.Hour || a.Minute != b.Minute ||
 		a.RepeatHour != b.RepeatHour || a.RepeatMin != b.RepeatMin {
 		return false
@@ -861,6 +876,7 @@ func sameWeekDays(a, b string) bool {
 // parseSchedule turns back into it. It reports false for a schedule that has
 // none: one that does not repeat daily or weekly.
 func cronFromSchedule(s core.TaskSchedule) (string, bool) {
+	s = recurring(s)
 	// Rendering a window as an interval would describe a schedule that runs
 	// all day: an import would show no change, and the next update would
 	// send the all-day schedule and lose the window.

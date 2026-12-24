@@ -9,6 +9,9 @@ import (
 var exempt = map[string]bool{
 	"SYNO.API.Auth": true,
 	"SYNO.API.Info": true,
+	// Checks the signed-in account's password again, as DSM asks before a
+	// root task is saved. The save itself is checked.
+	"SYNO.Core.User.PasswordConfirm": true,
 }
 
 // readPrefixes and readSuffixes mark the methods that only read.
@@ -220,6 +223,13 @@ var overrides = map[string][]check{
 		{param: "settings", at: "[].service.service", kind: isID, required: true},
 	},
 	// Objects named inside a list of rows.
+	"SYNO.Core.TaskScheduler delete": {
+		{param: "tasks", at: "[].id", kind: isID, required: true},
+	},
+	"SYNO.Docker.Network remove": {
+		{param: "networks", at: "[].name", kind: isName, required: true},
+		{param: "networks", at: "[].id", kind: isID},
+	},
 	"SYNO.Docker.Image delete": {
 		{param: "images", at: "[].repository", kind: isName, required: true},
 	},

@@ -504,7 +504,9 @@ func (r *ReverseProxyResource) Read(
 ) {
 	ctx = webapi.Repeatable(ctx)
 	var state ReverseProxyResourceModel
-	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	// After an import only the id is set, and source and destination cannot
+	// be read into the model while they are null.
+	resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root("id"), &state.ID)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}

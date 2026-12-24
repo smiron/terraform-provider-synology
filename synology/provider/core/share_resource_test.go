@@ -602,7 +602,7 @@ func TestShare_ALostReplyIsNotSentAgain(t *testing.T) {
 					deletion_protection = false
 				`),
 				ExpectError: regexp.MustCompile(
-					`(?s)DSM may have carried out the request,.*not sent again`,
+					`(?s)DSM\s+may\s+have\s+carried\s+out\s+the\s+request,.*not\s+sent\s+again`,
 				),
 			},
 		},

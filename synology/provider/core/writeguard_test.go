@@ -22,7 +22,7 @@ func TestWriteGuard_KeepsWritesToPrefixedObjects(t *testing.T) {
 			{
 				Config: groupConfig(s, `name = "family"`),
 				ExpectError: regexp.MustCompile(
-					`(?s)write guard.*refused SYNO.Core.Group create:\s+name "family"`,
+					`(?s)write\s+guard.*refused\s+SYNO.Core.Group\s+create:\s+name\s+"family"`,
 				),
 			},
 			{

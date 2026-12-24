@@ -64,6 +64,10 @@ func New(prefix string, settings bool, allow ...string) *Guard {
 
 // FromEnv returns the guard the environment asks for, or nil when neither
 // PrefixEnvVar nor ExternalEnvVar is set.
+//
+// Terraform starts the provider anew for the plan and for the apply. Within
+// one process, as in the tests, the same settings give the same guard, so an
+// id seen while planning is still known when applying.
 func FromEnv() *Guard {
 	prefix := strings.TrimSpace(os.Getenv(PrefixEnvVar))
 	if prefix == "" && os.Getenv(ExternalEnvVar) == "1" {
@@ -72,11 +76,21 @@ func FromEnv() *Guard {
 	if prefix == "" {
 		return nil
 	}
-	return New(
-		prefix,
-		os.Getenv(SettingsEnvVar) == "1",
-		strings.Split(os.Getenv(AllowEnvVar), ",")...)
+	settings, allow := os.Getenv(SettingsEnvVar) == "1", os.Getenv(AllowEnvVar)
+	key := fmt.Sprintf("%q %t %q %q", prefix, settings, allow, os.Getenv("SYNOLOGY_HOST"))
+	sharedMu.Lock()
+	defer sharedMu.Unlock()
+	if shared[key] == nil {
+		shared[key] = New(prefix, settings, strings.Split(allow, ",")...)
+	}
+	return shared[key]
 }
+
+// shared are the guards FromEnv made, by their settings and the DSM.
+var (
+	sharedMu sync.Mutex
+	shared   = map[string]*Guard{}
+)
 
 // Refusal is a write the guard did not send.
 type Refusal struct {
