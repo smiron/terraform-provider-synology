@@ -3,12 +3,10 @@ package provider
 import (
 	"context"
 	"encoding/json"
-	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
 
-	client "github.com/synology-community/go-synology"
 	synologyapi "github.com/synology-community/go-synology/pkg/api"
 	"github.com/synology-community/terraform-provider-synology/synology/webapi"
 	"github.com/synology-community/terraform-provider-synology/synology/webapi/webapitest"
@@ -60,31 +58,12 @@ func TestRecordReplyShapes(t *testing.T) {
 			externalDSMEnvVar,
 		)
 	}
-	tlsConfig, err := tlsSettings{
-		skipVerify: os.Getenv(SYNOLOGY_SKIP_CERT_CHECK_ENV_VAR) == "true",
-		caFile:     os.Getenv(SYNOLOGY_CA_FILE_ENV_VAR),
-		pins:       splitPins(os.Getenv(SYNOLOGY_TLS_SPKI_SHA256_ENV_VAR)),
-	}.config()
+	cli, err := newExternalClient()
 	if err != nil {
 		t.Fatal(err)
-	}
-	cli, err := client.New(
-		synologyapi.Options{Host: os.Getenv(SYNOLOGY_HOST_ENV_VAR), VerifyCert: true},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	transport, ok := cli.Client().HTTPClient.Transport.(*http.Transport)
-	if !ok {
-		t.Fatalf("unexpected transport %T", cli.Client().HTTPClient.Transport)
-	}
-	transport.TLSClientConfig = tlsConfig
-	signIn, ok := cli.(*client.Client)
-	if !ok {
-		t.Fatalf("unexpected client %T", cli)
 	}
 	ctx := webapi.Repeatable(context.Background())
-	if _, err := signIn.Login(ctx, synologyapi.LoginOptions{
+	if _, err := cli.Login(ctx, synologyapi.LoginOptions{
 		Username:  os.Getenv(SYNOLOGY_USER_ENV_VAR),
 		Password:  os.Getenv(SYNOLOGY_PASSWORD_ENV_VAR),
 		OTPSecret: os.Getenv(SYNOLOGY_OTP_SECRET_ENV_VAR),
@@ -93,7 +72,13 @@ func TestRecordReplyShapes(t *testing.T) {
 	}
 	// The version DSM reports, such as "DSM 7.4.1-90080".
 	var info map[string]any
-	_ = webapi.CallInto(ctx, cli, "SYNO.Core.System", "info", 1, nil, &info)
+	if err := webapi.CallInto(ctx, cli, "SYNO.Core.System", "info", 1, nil, &info); err != nil {
+		t.Fatal(err)
+	}
+	// Only a test DSM is recorded, never the NAS it may run on.
+	if model, _ := info["model"].(string); model != "VirtualDSM" {
+		t.Fatalf("the DSM's model is %q, not VirtualDSM: nothing was recorded", model)
+	}
 	version, _ := info["firmware_ver"].(string)
 
 	dir := filepath.Join("..", "webapi", "webapitest", "shapes")
